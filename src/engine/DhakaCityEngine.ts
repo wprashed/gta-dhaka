@@ -520,6 +520,7 @@ export class DhakaCityEngine {
   private fanushLanterns: THREE.Group | null = null;
   private loadSheddingTimer = 0;
   private mobAggroTimer = 0;
+  private readonly dayFogColor = new THREE.Color('#f3dec2');
 
   // Input State
   private keys = new Set<string>();
@@ -11538,7 +11539,7 @@ export class DhakaCityEngine {
     this.updateCamera(dt, store.cameraMode);
     this.updateDustPuffs(dt);
 
-    // Update live scene CubeCamera reflections on startup, every 240 frames, or when moving >120m between districts
+    // Update live scene CubeCamera reflections on startup, every 480 frames, or when moving >160m between districts (high quality only)
     this.reflectionFrameCounter++;
     const distFromLastRefl = Math.hypot(
       this.playerPos.x - this.lastReflectionPos.x,
@@ -11547,9 +11548,11 @@ export class DhakaCityEngine {
     if (
       this.reflectionCubeCamera &&
       this.reflectionRenderTarget &&
+      !this.perfDegraded &&
+      this.lastGraphicsQuality !== 'low' &&
       (this.reflectionFrameCounter === 2 ||
-        this.reflectionFrameCounter % 240 === 0 ||
-        distFromLastRefl > 120)
+        this.reflectionFrameCounter % 480 === 0 ||
+        distFromLastRefl > 160)
     ) {
       this.lastReflectionPos.copy(this.playerPos);
       const activeVehMesh = this.activeVehicleId
@@ -11591,8 +11594,13 @@ export class DhakaCityEngine {
       }
     }
 
-    // Update 180-degree shutter Motion Blur & Cinematic Color Grade uniforms
-    if (this.cinematicPass) {
+    const useComposer =
+      this.lastGraphicsQuality !== 'low' &&
+      !this.perfDegraded &&
+      (store.motionBlurEnabled || store.filmGrainEnabled);
+
+    // Update 180-degree shutter Motion Blur & Cinematic Color Grade uniforms only when composer is active
+    if (this.cinematicPass && useComposer) {
       const activeVeh = this.activeVehicleId
         ? this.vehicles.find((v) => v.id === this.activeVehicleId)
         : null;
@@ -11616,10 +11624,10 @@ export class DhakaCityEngine {
       this.bloomPass.enabled = false;
     }
 
-    if (this.renderer.shadowMap.enabled && this.perfFrameCount % 6 === 0) {
+    if (this.renderer.shadowMap.enabled && this.perfFrameCount % 12 === 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    if (this.lastGraphicsQuality === 'low' || this.perfDegraded) {
+    if (!useComposer) {
       this.renderer.render(this.scene, this.camera);
     } else {
       this.composer.render();
@@ -12331,7 +12339,7 @@ export class DhakaCityEngine {
     }
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.lerp(
-        isNight ? targetSky : isRain ? targetSky : new THREE.Color('#f3dec2'),
+        isNight ? targetSky : isRain ? targetSky : this.dayFogColor,
         dt * 2.5
       );
       // Volumetric distance haze: background factories become paler & softer while foreground stays crisp
@@ -15608,7 +15616,7 @@ export class DhakaCityEngine {
     } else {
       // Smoothly ease back out to full distance without jumping or oscillating
       this.currentCameraDist +=
-        (desiredDist - this.currentCameraDist) * Math.min(1, dt * 5.0);
+        (desiredDist - this.currentCameraDist) * (1 - Math.exp(-5.0 * dt));
     }
 
     const camX =
@@ -15643,7 +15651,7 @@ export class DhakaCityEngine {
 
     // Reuse persistent vector to eliminate GC churn and stutter
     this.cameraTargetPos.set(camX, camY, camZ);
-    this.camera.position.lerp(this.cameraTargetPos, Math.min(1, dt * 14));
+    this.camera.position.lerp(this.cameraTargetPos, 1 - Math.exp(-14 * dt));
 
     // Realistic camera trauma / screen shake on violent collision impacts + subtle handheld shake
     const tShake = this.clock.getElapsedTime();
@@ -15662,12 +15670,10 @@ export class DhakaCityEngine {
     }
 
     // Smooth camera look target in unison with position to eliminate angular jitter
-    this.cameraLookTarget.x +=
-      (targetX - this.cameraLookTarget.x) * Math.min(1, dt * 18);
-    this.cameraLookTarget.y +=
-      (targetY - this.cameraLookTarget.y) * Math.min(1, dt * 18);
-    this.cameraLookTarget.z +=
-      (targetZ - this.cameraLookTarget.z) * Math.min(1, dt * 18);
+    const lookSmooth = 1 - Math.exp(-18 * dt);
+    this.cameraLookTarget.x += (targetX - this.cameraLookTarget.x) * lookSmooth;
+    this.cameraLookTarget.y += (targetY - this.cameraLookTarget.y) * lookSmooth;
+    this.cameraLookTarget.z += (targetZ - this.cameraLookTarget.z) * lookSmooth;
     this.camera.lookAt(this.cameraLookTarget);
 
     // GTA V-style dynamic speed FOV kick when driving fast + smooth ADS zoom on foot
