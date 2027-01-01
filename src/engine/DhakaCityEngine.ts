@@ -198,6 +198,9 @@ export class DhakaCityEngine {
   private headlightTarget!: THREE.Object3D;
   private heliSearchLight!: THREE.SpotLight;
   private heliSearchTarget!: THREE.Object3D;
+  private policeHeliGroup: THREE.Group | null = null;
+  private heliMainRotor: THREE.Group | null = null;
+  private heliTailRotor: THREE.Mesh | null = null;
   private policeNearby = false;
   private sky!: Sky;
   private sunPosition = new THREE.Vector3();
@@ -614,12 +617,40 @@ export class DhakaCityEngine {
     this.headlightSpot.target = this.headlightTarget;
     this.scene.add(this.headlightSpot);
 
-    // Overhead RAB / DMP Searchlight SpotLight for Wanted ★4-5
+    // Overhead RAB / DMP Searchlight SpotLight + 3D Tactical Helicopter for Wanted ★4-5
     this.heliSearchLight = new THREE.SpotLight('#e0f2fe', 0, 120, Math.PI / 7, 0.35, 1.0);
     this.heliSearchTarget = new THREE.Object3D();
     this.scene.add(this.heliSearchTarget);
     this.heliSearchLight.target = this.heliSearchTarget;
     this.scene.add(this.heliSearchLight);
+
+    const heliGrp = new THREE.Group();
+    const heliBodyMat = new THREE.MeshPhysicalMaterial({ color: '#0f172a', metalness: 0.45, roughness: 0.35, clearcoat: 0.7 });
+    const heliGlassMat = new THREE.MeshPhysicalMaterial({ color: '#0284c7', transparent: true, opacity: 0.55, roughness: 0.05 });
+    const heliCabin = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.6, 4.4), heliBodyMat);
+    const heliNose = new THREE.Mesh(new THREE.SphereGeometry(1.05, 12, 10), heliGlassMat);
+    heliNose.position.set(0, -0.1, 2.0);
+    const tailBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 5.2, 8).rotateX(Math.PI / 2), heliBodyMat);
+    tailBoom.position.set(0, 0.25, -4.4);
+    const skidMat = new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.8 });
+    [-0.95, 0.95].forEach((sx) => {
+      const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.8, 6).rotateX(Math.PI / 2), skidMat);
+      skid.position.set(sx, -1.25, 0.2);
+      heliGrp.add(skid);
+    });
+    const rotorHub = new THREE.Group();
+    rotorHub.position.set(0, 1.15, 0);
+    const blade1 = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.04, 0.32), skidMat);
+    const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 8.2), skidMat);
+    rotorHub.add(blade1, blade2);
+    const tailRotor = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.6, 0.18), skidMat);
+    tailRotor.position.set(0.28, 0.45, -6.8);
+    heliGrp.add(heliCabin, heliNose, tailBoom, rotorHub, tailRotor);
+    heliGrp.visible = false;
+    this.scene.add(heliGrp);
+    this.policeHeliGroup = heliGrp;
+    this.heliMainRotor = rotorHub;
+    this.heliTailRotor = tailRotor;
 
     // Physically-Based Atmospheric Scattering Sky (Preetham / Rayleigh Model - No Fake Wallpaper Images)
     this.sky = new Sky();
@@ -12317,18 +12348,29 @@ export class DhakaCityEngine {
       const wantedNow = useGameStore.getState().wantedLevel;
       const showHeliBeam = wantedNow >= 4 && !insideJfpNow;
       this.heliSearchLight.intensity = showHeliBeam ? 5.5 : 0;
+      if (this.policeHeliGroup) {
+        this.policeHeliGroup.visible = showHeliBeam;
+      }
       if (showHeliBeam) {
         const st = performance.now() * 0.0012;
-        this.heliSearchLight.position.set(
-          this.playerPos.x + Math.cos(st) * 18,
-          44,
-          this.playerPos.z + Math.sin(st) * 18
-        );
+        const hx = this.playerPos.x + Math.cos(st) * 18;
+        const hz = this.playerPos.z + Math.sin(st) * 18;
+        this.heliSearchLight.position.set(hx, 44, hz);
         this.heliSearchTarget.position.set(
           this.playerPos.x + Math.sin(st * 1.9) * 5,
           this.playerPos.y,
           this.playerPos.z + Math.cos(st * 1.9) * 5
         );
+        if (this.policeHeliGroup) {
+          this.policeHeliGroup.position.set(hx, 46 + Math.sin(st * 2.5) * 0.6, hz);
+          this.policeHeliGroup.rotation.y = Math.atan2(
+            this.playerPos.x - hx,
+            this.playerPos.z - hz
+          );
+          this.policeHeliGroup.rotation.x = 0.12;
+        }
+        if (this.heliMainRotor) this.heliMainRotor.rotation.y += dt * 28;
+        if (this.heliTailRotor) this.heliTailRotor.rotation.x += dt * 36;
       }
     }
 
@@ -13773,6 +13815,16 @@ export class DhakaCityEngine {
         const rearX = veh.x - Math.sin(veh.rotation) * 1.5;
         const rearZ = veh.z - Math.cos(veh.rotation) * 1.5;
         this.spawnImpactSparks(rearX, elev + 0.14, rearZ, '#bae6fd', 0.65);
+      }
+
+      // GTA V-style dynamic engine smoke & sparks when vehicle is heavily damaged
+      if (veh.health < stats.maxHealth * 0.4 && Math.random() < dt * 5) {
+        const hoodX = veh.x + Math.sin(veh.rotation) * (stats.length * 0.35);
+        const hoodZ = veh.z + Math.cos(veh.rotation) * (stats.length * 0.35);
+        this.spawnRadiatorDamage(hoodX, elev + 0.95, hoodZ);
+        if (veh.health < stats.maxHealth * 0.2) {
+          this.spawnImpactSparks(hoodX, elev + 0.95, hoodZ, '#f97316', 1.1);
+        }
       }
 
       // Both CarConcept.glb and ferrari.glb hubs use local X as the true axle.
@@ -15369,6 +15421,20 @@ export class DhakaCityEngine {
     this.cameraLookTarget.z +=
       (targetZ - this.cameraLookTarget.z) * Math.min(1, dt * 18);
     this.camera.lookAt(this.cameraLookTarget);
+
+    // GTA V-style dynamic speed FOV kick when driving fast + smooth ADS zoom on foot
+    let targetFov = 60;
+    if (isDriving) {
+      const pv = this.vehicles.find((v) => v.id === this.activeVehicleId);
+      const speedNorm = pv ? THREE.MathUtils.clamp(Math.abs(pv.speed) / 30, 0, 1) : 0;
+      targetFov = 60 + speedNorm * 11;
+    } else if (this.isAiming) {
+      targetFov = 48;
+    }
+    if (Math.abs(this.camera.fov - targetFov) > 0.08) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 7));
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   /**
