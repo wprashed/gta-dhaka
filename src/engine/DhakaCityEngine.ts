@@ -11274,9 +11274,14 @@ export class DhakaCityEngine {
         if (this.activeVehicleId) {
           this.exitCurrentVehicle();
         }
-        const deadY = this.playerPos.y < -0.1 ? this.playerPos.y : this.playerPos.y + 0.08;
+        if (this.playerLimbs.group.parent !== this.scene) {
+          this.scene.add(this.playerLimbs.group);
+        }
+        this.playerLimbs.group.visible = true;
+        const groundY = this.getRoadElevation(this.playerPos.x, this.playerPos.z, this.playerPos.y);
+        const deadY = this.playerPos.y < -0.1 ? this.playerPos.y : Math.max(groundY + 0.24, this.playerPos.y + 0.24);
         this.playerLimbs.group.position.set(this.playerPos.x, deadY, this.playerPos.z);
-        this.playerLimbs.group.rotation.x = -Math.PI / 2;
+        this.playerLimbs.group.rotation.set(-Math.PI / 2, this.playerRotation, 0);
         setDeathRagdollPose(this.playerLimbs, 'gunshot', 1.0);
       } else if (store.isBusted) {
         if (this.activeVehicleId) {
@@ -13261,9 +13266,13 @@ export class DhakaCityEngine {
       }
     }
 
+    this.playerLimbs.group.visible = true;
     this.playerLimbs.group.scale.y = this.isCrouching ? 0.74 : 1.0;
     this.playerLimbs.group.position.copy(this.playerPos);
     this.playerLimbs.group.rotation.set(0, this.playerRotation, 0);
+    if (this.playerLimbs.weaponMesh) {
+      this.playerLimbs.weaponMesh.visible = true;
+    }
 
     // On-foot handheld flashlight beam ([L] toggle)
     if (this.flashlightOn && !this.isSwimming) {

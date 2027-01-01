@@ -105,6 +105,7 @@ class DhakaAudioEngine {
       '/audio/horn_cng.wav',
       '/audio/horn_bus_air.wav',
       '/audio/horn_car.wav',
+      '/audio/horn_siren.wav',
       '/audio/dhaka_traffic_bg.wav',
       '/audio/dhaka_crowd_chatter.wav',
       '/audio/voice_cha_vendor.wav',
@@ -784,9 +785,6 @@ class DhakaAudioEngine {
   }
 
   public playHorn(type: "cng" | "bell" | "airhorn" | "car" | "siren" = "cng") {
-    // Police case sound / siren completely deleted per user request
-    if (type === "siren") return;
-
     this.init();
     if (!this.ctx) return;
 
@@ -794,13 +792,31 @@ class DhakaAudioEngine {
     if (type === "bell") hornUrl = "/audio/horn_rickshaw_bell.wav";
     else if (type === "cng") hornUrl = "/audio/horn_cng.wav";
     else if (type === "airhorn") hornUrl = "/audio/horn_bus_air.wav";
+    else if (type === "siren") hornUrl = "/audio/horn_siren.wav";
 
     // Play real recorded audio if loaded
-    if (this.playBufferOneShot(hornUrl, 0.75)) {
+    if (this.playBufferOneShot(hornUrl, type === "siren" ? 0.55 : 0.75)) {
       return;
     }
 
     const now = this.ctx.currentTime;
+    if (type === "siren") {
+      // Realistic DMP Police cruiser hi-lo / wail siren fallback
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.linearRampToValueAtTime(980, now + 0.42);
+      osc.frequency.linearRampToValueAtTime(640, now + 0.85);
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(0.14 * this.sfxVolume, now + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.9);
+      return;
+    }
     if (type === "bell") {
       [0, 0.13].forEach((offset) => {
         if (!this.ctx) return;
