@@ -10841,7 +10841,7 @@ export class DhakaCityEngine {
       );
       this.renderer.shadowMap.enabled = isHigh;
       this.sunLight.castShadow = isHigh;
-      this.camera.far = isHigh ? (this.isWindows ? 1400 : 2000) : 1100;
+      this.camera.far = isHigh ? 650 : 480;
       this.camera.updateProjectionMatrix();
     }
 
@@ -11304,7 +11304,11 @@ export class DhakaCityEngine {
     if (this.renderer.shadowMap.enabled && this.perfFrameCount % 6 === 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    this.composer.render();
+    if (this.lastGraphicsQuality === 'low' || this.perfDegraded) {
+      this.renderer.render(this.scene, this.camera);
+    } else {
+      this.composer.render();
+    }
   };
 
   private updateBulletTracersAndFX(dt: number) {
