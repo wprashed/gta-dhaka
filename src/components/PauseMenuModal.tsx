@@ -1803,6 +1803,45 @@ export const PauseMenuModal: React.FC = () => {
                 </div>
               ))}
             </div>
+
+            <h3 className="text-base font-black text-cyan-400 uppercase mt-6 mb-3">
+              {language === 'en'
+                ? 'Gamepad / Controller (Xbox & PlayStation)'
+                : 'গেমপ্যাড / কন্ট্রোলার গাইড'}
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {[
+                ['Left Stick', 'Move / Steer Vehicle'],
+                ['Right Stick', 'Orbit 360° Camera'],
+                ['RT / LT Triggers', 'Accelerate & Fire / Brake & Reverse'],
+                ['RB / LB Bumpers', 'Sprint & Nitro / Horn & Lights'],
+                ['A / Cross', 'Jump / Handbrake Drift'],
+                ['X / Square', 'Enter/Exit Vehicle & Interact'],
+                ['B / Circle', 'Melee Strike / Attack'],
+                ['Y / Triangle', 'Cycle Camera Distance'],
+              ].map(([btn, desc]) => (
+                <div
+                  key={btn}
+                  className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between gap-2"
+                >
+                  <span className="font-mono font-extrabold text-cyan-400 bg-slate-900 px-2 py-1 rounded border border-slate-700">
+                    {btn}
+                  </span>
+                  <span className="text-slate-200 text-right font-medium">
+                    {desc}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-slate-800 text-[11px] text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span>
+                <strong className="text-slate-200">Dhaka City Open World v0.3.0</strong> — Built with Three.js, React & WebAudio. Fictionalized tribute to Dhaka, Bangladesh.
+              </span>
+              <span className="text-emerald-400 font-semibold">
+                All trademarks & brand names belong to respective owners.
+              </span>
+            </div>
           </div>
         )}
       </div>
