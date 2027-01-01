@@ -2006,4 +2006,171 @@ export const BANGLA_SHOP_SIGNS = [
   { titleBn: 'পূর্বাচল ফুড ভিলেজ - হাঁসের মাংস', subEn: 'PURBACHAL DUCK CURRY & NAAN DHABA', bg: '#b45309', fg: '#fffbeb' },
   { titleBn: 'বঙ্গবন্ধু প্রদর্শনী কেন্দ্র (BBCFEC)', subEn: 'BANGLADESH-CHINA EXHIBITION CENTER', bg: '#0369a1', fg: '#e0f2fe' },
   { titleBn: '৩০০ ফিট এক্সপ্রেস ড্রাইভ-ইন ক্যাফে', subEn: '300FT SPEEDWAY DRIVE-IN CAFE', bg: '#4338ca', fg: '#fbcfe8' },
+  { titleBn: 'বিসমিল্লাহ ব্যাটারি হাউস ও বাংলা টেসলা', subEn: 'BISMILLAH BATTERY & EV AUTO CHARGE', bg: '#15803d', fg: '#fef08a' },
+  { titleBn: 'বিক্রমপুর মিষ্টান্ন ভান্ডার - দই ও মিষ্টি', subEn: 'BIKRAMPUR SWEETS • SHAHBAGH SPECIAL', bg: '#b45309', fg: '#ffffff' },
+  { titleBn: 'নিউ ঢাকা ফার্মেসী (টু-লেট / টিউশনি)', subEn: 'NEW DHAKA PHARMACY • 24H OPEN', bg: '#1e3a8a', fg: '#e0f2fe' },
+];
+
+export interface DhakaStandInfo {
+  id: string;
+  nameEn: string;
+  nameBn: string;
+  vibeEn: string;
+  vibeBn: string;
+  x: number;
+  z: number;
+  color: string;
+  /** Normalized 0..100 coordinates on the stylized Dhaka Metro & River Map */
+  mapX: number;
+  mapY: number;
+}
+
+export const DHAKA_STANDS: DhakaStandInfo[] = [
+  {
+    id: 'farmgate',
+    nameEn: 'Farmgate Stand',
+    nameBn: 'ফার্মগেট স্ট্যান্ড',
+    vibeEn: 'SAARC Fountain, Metro Hub & Express Ramps',
+    vibeBn: 'সার্ক ফোয়ারা, মেট্রোরেল ও এক্সপ্রেসওয়ে',
+    x: 10,
+    z: 18,
+    color: '#f59e0b',
+    mapX: 46,
+    mapY: 48,
+  },
+  {
+    id: 'uttara',
+    nameEn: 'Uttara Sector',
+    nameBn: 'উত্তরা সেক্টর',
+    vibeEn: 'Planes overhead, Metro North & wide boulevards',
+    vibeBn: 'মাথার ওপর বিমান, মেট্রো উত্তর ও প্রশস্ত সড়ক',
+    x: -15,
+    z: -540,
+    color: '#14b8a6',
+    mapX: 44,
+    mapY: 14,
+  },
+  {
+    id: 'mirpur10',
+    nameEn: 'Mirpur 10 Circle',
+    nameBn: 'মিরপুর ১০ গোলচত্বর',
+    vibeEn: 'Metro Interchange & Cricket Stadium floodlights',
+    vibeBn: 'মেট্রো ইন্টারচেঞ্জ ও মিরপুর স্টেডিয়ামের আলো',
+    x: -420,
+    z: -175,
+    color: '#0284c7',
+    mapX: 22,
+    mapY: 34,
+  },
+  {
+    id: 'mohammadpur',
+    nameEn: 'Mohammadpur',
+    nameBn: 'মোহাম্মদপুর',
+    vibeEn: 'Asad Gate, dense alleys & daring shortcuts',
+    vibeBn: 'আসাদ গেট, ঘিঞ্জি গলি আর শর্টকাট রাস্তা',
+    x: -290,
+    z: -15,
+    color: '#10b981',
+    mapX: 26,
+    mapY: 50,
+  },
+  {
+    id: 'shahbagh',
+    nameEn: 'Shahbagh / TSC',
+    nameBn: 'শাহবাগ ও টিএসসি',
+    vibeEn: 'Campus lawns, National Museum & flower stalls',
+    vibeBn: 'টিএসসি আড্ডা, জাদুঘর ও ফুলের দোকান',
+    x: -10,
+    z: 155,
+    color: '#ec4899',
+    mapX: 46,
+    mapY: 62,
+  },
+  {
+    id: 'gulistan',
+    nameEn: 'Gulistan Zero Point',
+    nameBn: 'গুলিস্তান জিরো পয়েন্ট',
+    vibeEn: 'Bustling hawkers, GPO & Motijheel gateway',
+    vibeBn: 'হকারদের ভিড়, জিপিও ও মতিঝিলের প্রবেশদ্বার',
+    x: 105,
+    z: 165,
+    color: '#3b82f6',
+    mapX: 58,
+    mapY: 64,
+  },
+  {
+    id: 'jatrabari',
+    nameEn: 'Jatrabari Flyover',
+    nameBn: 'যাত্রাবাড়ী ফ্লাইওভার',
+    vibeEn: 'Mayor Hanif Flyover, terminal buses & potholes',
+    vibeBn: 'মেয়র হানিফ ফ্লাইওভার, টার্মিনাল ও ভাঙা রাস্তা',
+    x: 180,
+    z: 240,
+    color: '#f97316',
+    mapX: 70,
+    mapY: 74,
+  },
+  {
+    id: 'sadarghat',
+    nameEn: 'Sadarghat Launch',
+    nameBn: 'সদরঘাট লঞ্চ ঘাট',
+    vibeEn: 'Buriganga ferries, cargo docks & river breeze',
+    vibeBn: 'বুড়িগঙ্গা নদী, লঞ্চ টার্মিনাল ও নদীর বাতাস',
+    x: 0,
+    z: 278,
+    color: '#06b6d4',
+    mapX: 48,
+    mapY: 86,
+  },
+  {
+    id: 'gulshan',
+    nameEn: 'Gulshan Circle 2',
+    nameBn: 'গুলশান সার্কেল ২',
+    vibeEn: 'Diplomatic towers, Hatirjheel & luxury supercars',
+    vibeBn: 'কূটনৈতিক পাড়া, হাতিরঝিল ও বিলাসবহুল গাড়ি',
+    x: 220,
+    z: -185,
+    color: '#eab308',
+    mapX: 68,
+    mapY: 34,
+  },
+  {
+    id: 'purbachal',
+    nameEn: 'Purbachal 300ft',
+    nameBn: 'পূর্বাচল ৩০০ ফিট',
+    vibeEn: '8-lane speedway, duck dhabas & night races',
+    vibeBn: '৮ লেনের স্পিডওয়ে, হাঁসের মাংস ও নাইট রেস',
+    x: 640,
+    z: -250,
+    color: '#8b5cf6',
+    mapX: 88,
+    mapY: 28,
+  },
+];
+
+export const DHAKA_BREAKING_NEWS = [
+  {
+    bn: 'সর্বশেষ: ফার্মগেট মোড়ে সিএনজি-রিকশা জটে তীব্র হর্ন প্রতিযোগিতা — চালক বললেন "বাপের রাস্তা নাকি?!"',
+    en: 'BREAKING: Intense horn battle at Farmgate junction — driver yells "Is this your father’s road?!"',
+  },
+  {
+    bn: 'দৈনিক যানজট: ব্রেকবিহীন বাংলা টেসলা ও ফিটনেসবিহীন বাসের মুখোমুখি অবস্থানে যাত্রীরা আতঙ্কিত!',
+    en: 'DAILY JAM: Brakeless "Bangla Tesla" and fitness-less bus spotted racing down Airport Road!',
+  },
+  {
+    bn: 'আবহাওয়া ও শহর: রাতে ঢাকার আকাশে রঙিন ফানুস ও আতশবাজি — ছাদে ছাদে উৎসব!',
+    en: 'CITY NIGHTS: Glowing sky lanterns (Fanush) and fireworks illuminate Dhaka’s night skyline!',
+  },
+  {
+    bn: 'ট্রাফিক আপডেট: পুলিশ বক্সে "চা-পানি" দিলে ১-২ স্টার ওয়ার্নিং মীমাংসা হওয়ার গুঞ্জন!',
+    en: 'TRAFFIC DESK: Rumors say a quick "Cha-Pani" at DMP Traffic Boxes can settle 1-2★ heat!',
+  },
+  {
+    bn: 'গুলিস্তান-যাত্রাবাড়ী: হকার ও যাত্রীদের ভিড়ে জিরো পয়েন্টে ধীরগতি — প্রেস [B] সাউন্ড বম্ব ব্যবহার করুন!',
+    en: 'GULISTAN-JATRABARI: Heavy crowd near Zero Point — press [B] to blast Sound Bomb & clear lanes!',
+  },
+  {
+    bn: 'নগর বার্তা: দুঃস্বপ্ন নিবাস — লেকভিউ ফ্ল্যাট মাত্র ৭৮ লাখে! বর্ষায় লেক নিজেই ঘরে চলে আসবে!',
+    en: 'REAL ESTATE AD: Lakeview Flat only ৳78 Lakh — in monsoon, the lake delivers itself to your living room!',
+  },
 ];

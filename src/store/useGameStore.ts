@@ -59,6 +59,8 @@ interface GameState {
   stamina: number;
   isSwimming: boolean;
   taka: number;
+  nationalLoss: number;
+  selectedStartStandId: string;
   inVehicleId: string | null;
   currentVehicleType: VehicleType | null;
   currentVehicleSpeedKmh: number;
@@ -119,6 +121,9 @@ interface GameState {
   isBusted: boolean;
   unlockedAchievements: string[];
   unlockAchievement: (id: string, titleEn: string, titleBn: string) => void;
+  addNationalLoss: (amount: number) => void;
+  setSelectedStartStandId: (standId: string) => void;
+  clearHeatViaBribe: () => boolean;
 
   // Engine command bridge callbacks
   spawnVehicleRequest: VehicleType | null;
@@ -311,6 +316,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   stamina: 100,
   isSwimming: false,
   taka: 1850,
+  nationalLoss: 0,
+  selectedStartStandId: 'farmgate',
   inVehicleId: null,
   currentVehicleType: null,
   currentVehicleSpeedKmh: 0,
@@ -337,6 +344,50 @@ export const useGameStore = create<GameState>((set, get) => ({
       rewardTaka: 250,
       tone: 'gold',
     });
+  },
+  addNationalLoss: (amount) => {
+    if (amount <= 0) return;
+    set((state) => ({
+      nationalLoss: state.nationalLoss + Math.round(amount),
+    }));
+  },
+  setSelectedStartStandId: (standId) => set({ selectedStartStandId: standId }),
+  clearHeatViaBribe: () => {
+    const s = get();
+    if (s.wantedLevel <= 0) return false;
+    if (s.wantedLevel > 2) {
+      s.showBanner({
+        titleEn: '🚨 TOO HOT FOR CHA-PANI!',
+        titleBn: '🚨 ৩+ স্টারে চা-পানিতে কাজ হবে না!',
+        subtitleEn: 'DMP SWAT & Helicopter are pursuing — escape or hide!',
+        subtitleBn: 'র‍্যাব ও হেলিকপ্টার পেছনে লেগেছে — পালিয়ে যান!',
+        tone: 'red',
+      });
+      return false;
+    }
+    const cost = Math.max(200, Math.round(s.taka * 0.15));
+    if (s.taka < cost) {
+      s.showBanner({
+        titleEn: '☕ NOT ENOUGH FOR TEA!',
+        titleBn: '☕ মামা! চা-পানির টাকাও নাই!',
+        subtitleEn: `Need ৳${cost.toLocaleString()} to settle with Traffic Sergeant.`,
+        subtitleBn: `ট্রাফিক সার্জেন্টকে সামলাতে ৳${cost.toLocaleString()} লাগবে।`,
+        tone: 'red',
+      });
+      return false;
+    }
+    s.spendTaka(cost, 'Cha-Pani Settlement (DMP)', 'চা-পানি মীমাংসা (ডিএমপি)');
+    set({ wantedLevel: 0, wantedCooldown: 0 });
+    dhakaAudio.playBribeSuccess();
+    dhakaAudio.playBanglaCallout('bribe');
+    s.showBanner({
+      titleEn: `☕ SUNDAY MONDAY CLOSE (-৳${cost.toLocaleString()})`,
+      titleBn: `☕ সানডে মানডে ক্লোজ (-৳${cost.toLocaleString()})`,
+      subtitleEn: 'Traffic Sergeant accepted Cha-Pani. Wanted stars cleared!',
+      subtitleBn: 'মামা চা-পানি খেয়ে ছেড়ে দিয়েছে — সব কেস ক্লিয়ার!',
+      tone: 'green',
+    });
+    return true;
   },
 
   selectedCharacterId: 'arif',
@@ -446,7 +497,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       isWasted: false,
       isBusted: false,
       radioStation: 'off',
-      teleportRequest: { x: 10, z: 18 },
+      nationalLoss: 0,
+      teleportRequest: (() => {
+        const standId = get().selectedStartStandId || 'farmgate';
+        const standMap: Record<string, { x: number; z: number }> = {
+          farmgate: { x: 10, z: 18 },
+          uttara: { x: -15, z: -540 },
+          mirpur10: { x: -420, z: -175 },
+          mohammadpur: { x: -290, z: -15 },
+          shahbagh: { x: -10, z: 155 },
+          gulistan: { x: 105, z: 165 },
+          jatrabari: { x: 180, z: 240 },
+          sadarghat: { x: 0, z: 278 },
+          gulshan: { x: 220, z: -185 },
+          purbachal: { x: 640, z: -250 },
+        };
+        return standMap[standId] || { x: 10, z: 18 };
+      })(),
       activeDialogue: {
         speakerEn: 'Arif Rahman (Chapter 1: Back to Dhaka)',
         speakerBn: 'আরিফ রহমান (অধ্যায় ১: ঢাকায় প্রত্যাবর্তন)',

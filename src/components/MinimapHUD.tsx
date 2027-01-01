@@ -503,8 +503,14 @@ export const MinimapHUD: React.FC = () => {
         {/* District Footer Strip */}
         <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-slate-950 via-slate-950/90 to-transparent px-2.5 py-1.5 flex items-center justify-between">
           <div className="truncate">
-            <p className="text-[11px] font-bold text-white leading-tight truncate">
-              {language === 'en' ? districtObj.nameEn : districtObj.nameBn}
+            <p className="text-[11px] font-bold text-white leading-tight truncate flex items-center gap-1">
+              <span className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-red-600/90 text-[8px] font-black uppercase tracking-wider text-white shrink-0">
+                <span className="w-1 h-1 rounded-full bg-white animate-pulse" />
+                LIVE
+              </span>
+              <span className="truncate">
+                {language === 'en' ? districtObj.nameEn : districtObj.nameBn}
+              </span>
             </p>
             <p className="text-[9px] text-emerald-400 font-medium truncate">
               {language === 'en' ? districtObj.vibeEn : districtObj.vibeBn}

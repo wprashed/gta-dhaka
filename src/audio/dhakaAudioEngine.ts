@@ -875,6 +875,141 @@ class DhakaAudioEngine {
     });
   }
 
+  /**
+   * Iconic Dhaka "Sound Bomb" (multi-tone musical bus/truck air-horn blast + bass punch)
+   * inspired by Baper Rasta's [B] Sound Bomb scatter mechanic.
+   */
+  public playSoundBomb() {
+    this.init();
+    if (!this.ctx || this.sfxVolume === 0) return;
+    const now = this.ctx.currentTime;
+
+    // 3-step rapid musical Dhaka bus horn riff (Dhoom-style brassy chord)
+    const steps = [
+      { t: 0.0, dur: 0.14, freqs: [293.66, 369.99, 440.0] },
+      { t: 0.16, dur: 0.14, freqs: [329.63, 415.3, 493.88] },
+      { t: 0.32, dur: 0.48, freqs: [392.0, 493.88, 587.33] },
+    ];
+    steps.forEach((s) => {
+      s.freqs.forEach((f) => {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, now + s.t);
+        osc.frequency.linearRampToValueAtTime(f * 1.02, now + s.t + s.dur);
+        gain.gain.setValueAtTime(0.001, now + s.t);
+        gain.gain.linearRampToValueAtTime(0.13 * this.sfxVolume, now + s.t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + s.t + s.dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + s.t);
+        osc.stop(now + s.t + s.dur + 0.02);
+      });
+    });
+
+    // Sub-bass pressure wave
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(95, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.45);
+    subGain.gain.setValueAtTime(0.28 * this.sfxVolume, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    sub.connect(subGain);
+    subGain.connect(this.ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.5);
+  }
+
+  private lastMemeVoiceTime = 0;
+
+  /**
+   * Plays humorous Dhaka Bangla street reactions (via Web Speech bn-BD / en-IN fallback)
+   * layered with a crisp acoustic cue — rate-limited so it never overlaps.
+   */
+  public playBanglaCallout(
+    kind: 'crash' | 'crowd' | 'bribe' | 'soundbomb' | 'bus'
+  ) {
+    if (this.sfxVolume === 0) return;
+    const now = performance.now();
+    if (now - this.lastMemeVoiceTime < 4200) return;
+    this.lastMemeVoiceTime = now;
+
+    const lines: Record<typeof kind, string[]> = {
+      crash: ['বাপের রাস্তা নাকি?!', 'এই মিয়া, চোখ কই?!', 'গাড়ি গেল রে!'],
+      crowd: ['ধর ধর, ধোলাই দে!', 'মামা, পালাও! পাবলিক ক্ষেপে গেছে!'],
+      bribe: ['চা-পানি হয়ে গেছে, যান!', 'সানডে মানডে ক্লোজ!'],
+      soundbomb: ['ও মামা, সাইড দেন!', 'রাস্তা ছাড়েন, বস আসছে!'],
+      bus: ['ফিটনেস নাই, ব্রেকও নাই!', 'বাস আসছে, সাবধান!'],
+    };
+
+    const pool = lines[kind];
+    const line = pool[Math.floor(Math.random() * pool.length)];
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(line);
+        const voices = window.speechSynthesis.getVoices();
+        const bnVoice =
+          voices.find((v) => v.lang.toLowerCase().startsWith('bn')) ||
+          voices.find((v) => v.lang.toLowerCase().includes('in'));
+        if (bnVoice) utter.voice = bnVoice;
+        utter.lang = bnVoice?.lang || 'bn-BD';
+        utter.rate = 1.12;
+        utter.pitch = kind === 'crowd' ? 1.18 : 0.96;
+        utter.volume = Math.min(1, 0.72 * this.sfxVolume);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore if browser blocks speechSynthesis before interaction
+      }
+    }
+  }
+
+  public playBribeSuccess() {
+    this.init();
+    if (!this.ctx || this.sfxVolume === 0) return;
+    const now = this.ctx.currentTime;
+    [1318.5, 1567.98, 2093.0].forEach((freq, i) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.07);
+      gain.gain.setValueAtTime(0.16 * this.sfxVolume, now + i * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.22);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + i * 0.07);
+      osc.stop(now + i * 0.07 + 0.24);
+    });
+  }
+
+  public playFireworkPop() {
+    this.init();
+    if (!this.ctx || this.sfxVolume === 0) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.22;
+    const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.045));
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1400;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.11 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+  }
+
   public playSfx(
     effect:
       | 'pickup'

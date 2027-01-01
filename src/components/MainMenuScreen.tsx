@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useGameStore } from '../store/useGameStore';
-import { DISTRICTS, PLAYABLE_CHARACTERS } from '../data/dhakaWorldData';
+import { DHAKA_STANDS, DISTRICTS, PLAYABLE_CHARACTERS } from '../data/dhakaWorldData';
 import { CHARACTER_PORTRAITS } from '../data/sketchfabGtaCatalog';
 import { resolveAssetUrl } from '../utils/assets';
 import {
@@ -36,11 +36,16 @@ export const MainMenuScreen: React.FC = () => {
     setGamePhase,
     selectedCharacterId,
     selectCharacter,
+    selectedStartStandId,
+    setSelectedStartStandId,
   } = useGameStore();
 
   const [subPanel, setSubPanel] = useState<
-    'none' | 'settings' | 'controls' | 'credits' | 'characters'
+    'none' | 'settings' | 'controls' | 'credits' | 'characters' | 'stands'
   >('none');
+
+  const currentStand =
+    DHAKA_STANDS.find((s) => s.id === selectedStartStandId) || DHAKA_STANDS[0];
 
   const savedExists = hasSavedGame();
   const currentChar =
@@ -164,6 +169,21 @@ export const MainMenuScreen: React.FC = () => {
 
             <button
               onClick={() =>
+                setSubPanel(subPanel === 'stands' ? 'none' : 'stands')
+              }
+              className={`px-4 py-2.5 rounded-xl text-xs font-extrabold border flex items-center gap-2 transition-all ${
+                subPanel === 'stands'
+                  ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-lg'
+                  : 'bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border-cyan-400/50'
+              }`}
+            >
+              <MapPin className="w-4 h-4" />
+              {language === 'en'
+                ? `Stand: ${currentStand.nameEn.split(' ')[0]}`
+                : `স্ট্যান্ড: ${currentStand.nameBn.split(' ')[0]}`}
+            </button>
+            <button
+              onClick={() =>
                 setSubPanel(subPanel === 'settings' ? 'none' : 'settings')
               }
               className={`px-4 py-2.5 rounded-xl text-xs font-extrabold border flex items-center gap-2 transition-all ${
@@ -208,6 +228,93 @@ export const MainMenuScreen: React.FC = () => {
 
         {/* Right Column */}
         <div className="lg:col-span-6">
+          {subPanel === 'stands' && (
+            <div className="bg-slate-950/92 border border-cyan-400/50 rounded-2xl p-5 shadow-2xl space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-black text-cyan-300 flex items-center gap-2">
+                  <MapPin className="w-4 h-4" />
+                  {language === 'en'
+                    ? 'Where do you start? (Dhaka Stand Map)'
+                    : 'কোথা থেকে শুরু করবেন? (ঢাকা স্ট্যান্ড ম্যাপ)'}
+                </h3>
+                <span className="text-[11px] font-bold text-amber-300">
+                  {language === 'en' ? currentStand.nameEn : currentStand.nameBn}
+                </span>
+              </div>
+
+              {/* Stylized Dhaka River & Metro Stand Map */}
+              <div className="relative w-full h-56 rounded-xl bg-slate-900/95 border border-slate-800 overflow-hidden">
+                <svg
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  className="absolute inset-0 w-full h-full opacity-75"
+                >
+                  {/* Turag & Buriganga Rivers */}
+                  <path
+                    d="M 4 12 Q 12 45 8 76 Q 28 92 94 90"
+                    fill="none"
+                    stroke="#0284c7"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                  />
+                  {/* Hatirjheel Lake */}
+                  <path
+                    d="M 52 46 Q 66 42 78 52"
+                    fill="none"
+                    stroke="#0ea5e9"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                  />
+                  {/* MRT Line-6 Pink Spine */}
+                  <path
+                    d="M 44 14 L 22 34 L 46 48 L 46 62 L 58 64"
+                    fill="none"
+                    stroke="#ec4899"
+                    strokeWidth="1.8"
+                    strokeDasharray="2 1.5"
+                  />
+                </svg>
+
+                {DHAKA_STANDS.map((st) => {
+                  const active = st.id === selectedStartStandId;
+                  return (
+                    <button
+                      key={st.id}
+                      onClick={() => setSelectedStartStandId(st.id)}
+                      style={{ left: `${st.mapX}%`, top: `${st.mapY}%` }}
+                      className={`absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full text-[10px] font-extrabold border transition-all ${
+                        active
+                          ? 'bg-amber-400 text-slate-950 border-white scale-110 shadow-lg z-10'
+                          : 'bg-slate-950/90 text-slate-200 border-slate-600 hover:border-cyan-400'
+                      }`}
+                    >
+                      {language === 'en'
+                        ? st.nameEn.split(' ')[0]
+                        : st.nameBn.split(' ')[0]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-black text-white">
+                    {language === 'en' ? currentStand.nameEn : currentStand.nameBn}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {language === 'en' ? currentStand.vibeEn : currentStand.vibeBn}
+                  </p>
+                </div>
+                <button
+                  onClick={startNewGame}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black shrink-0"
+                >
+                  {language === 'en' ? 'Start Here' : 'এখান থেকে শুরু'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {subPanel === 'settings' && (
             <div className="bg-slate-950/92 border border-amber-400/50 rounded-2xl p-6 shadow-2xl space-y-4">
               <h3 className="text-lg font-black text-amber-400 flex items-center gap-2">

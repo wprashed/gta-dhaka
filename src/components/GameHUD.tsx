@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   formatGameClock,
   useGameStore,
@@ -9,6 +9,7 @@ import {
   WeatherType,
 } from '../types/game';
 import {
+  DHAKA_BREAKING_NEWS,
   DISTRICTS,
   METRO_STATIONS,
   PLAYABLE_CHARACTERS,
@@ -60,6 +61,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ onTriggerAction }) => {
     playerY,
     playerZ,
     taka,
+    nationalLoss,
     wantedLevel,
     wantedCooldown,
     timeOfDay,
@@ -131,6 +133,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({ onTriggerAction }) => {
   const [showQuickMenu, setShowQuickMenu] = useState(false);
   const [showControlsHelp, setShowControlsHelp] = useState(false);
   const [isMissionExpanded, setIsMissionExpanded] = useState(false);
+  const [newsIdx, setNewsIdx] = useState(0);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNewsIdx((prev) => (prev + 1) % DHAKA_BREAKING_NEWS.length);
+    }, 8500);
+    return () => window.clearInterval(id);
+  }, []);
 
   const allMissions = [...STORY_MISSIONS, ...SIDE_MISSIONS];
   const activeMission = allMissions.find((m) => m.id === activeMissionId);
@@ -243,6 +253,29 @@ export const GameHUD: React.FC<GameHUDProps> = ({ onTriggerAction }) => {
               ? 'Detained by DMP Traffic Police. Bail fine ৳500 paid at Farmgate Police Box'
               : 'ডিএমপি ট্রাফিক পুলিশ আটক করেছে। জরিমানা বাবদ ৫০০ টাকা কর্তন'}
           </p>
+          {/* Satirical Daily Newspaper Card (দৈনিক যানজট) */}
+          <div className="relative mt-4 bg-[#f5efe0] text-slate-900 border-2 border-slate-800 rounded-xl px-5 py-3 shadow-2xl max-w-md w-[90%] text-center">
+            <div className="border-b-2 border-slate-800 pb-1 mb-1.5 flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
+              <span>{language === 'en' ? 'DAILY DHAKA JAM' : 'দৈনিক যানজট'}</span>
+              <span className="text-red-700">
+                {language === 'en' ? 'SPECIAL EDITION' : 'বিশেষ সংখ্যা'}
+              </span>
+            </div>
+            <p className="text-xs font-black leading-snug">
+              {isBusted
+                ? language === 'en'
+                  ? 'DMP Traffic Sergeant Ends Chaotic Rampage!'
+                  : 'ডিএমপি পুলিশের অভিযানে রাস্তার তাণ্ডব অবসান!'
+                : language === 'en'
+                ? '"Is This Your Father’s Road?" — Street Chaos Leaves City Shaken!'
+                : '"বাপের রাস্তা নাকি?!" — শহরের রাস্তায় তাণ্ডবে জনমনে চাঞ্চল্য!'}
+            </p>
+            <p className="text-[11px] font-bold text-red-700 mt-1">
+              {language === 'en'
+                ? `National Loss: ৳${nationalLoss.toLocaleString()} • Pocket Cash: ৳${taka.toLocaleString()}`
+                : `জাতীয় ক্ষতি: ৳${nationalLoss.toLocaleString()} • পকেট ক্যাশ: ৳${taka.toLocaleString()}`}
+            </p>
+          </div>
         </div>
       )}
 
@@ -547,6 +580,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({ onTriggerAction }) => {
               <span className="text-[10px] text-emerald-500 font-sans">৳</span>
               <span>{taka.toLocaleString()}</span>
             </div>
+
+            {nationalLoss > 0 && (
+              <>
+                <span className="text-slate-700 select-none">•</span>
+                <div
+                  className="flex items-center gap-1 font-mono font-bold text-rose-400 text-[11px] tabular-nums"
+                  title={language === 'en' ? 'National Loss (Traffic Chaos)' : 'জাতীয় ক্ষতি'}
+                >
+                  <span className="text-[9px] uppercase font-sans text-rose-300">
+                    {language === 'en' ? 'Loss' : 'ক্ষতি'}
+                  </span>
+                  <span>৳{nationalLoss.toLocaleString()}</span>
+                </div>
+              </>
+            )}
 
             <span className="text-slate-700 select-none">•</span>
 
@@ -1772,6 +1820,22 @@ export const GameHUD: React.FC<GameHUDProps> = ({ onTriggerAction }) => {
           </div>
         </div>
       )}
+
+      {/* Baper Rasta-inspired Live Bangla Breaking News Ticker */}
+      <div className="fixed bottom-1 left-1/2 -translate-x-1/2 z-10 pointer-events-none hidden md:flex items-center gap-2 bg-slate-950/85 border border-amber-500/35 rounded-full px-3 py-0.5 shadow-lg max-w-xl w-auto">
+        <span className="px-1.5 py-0.2 rounded bg-red-600 text-[9px] font-black text-white uppercase tracking-wider shrink-0">
+          {language === 'en' ? 'BREAKING' : 'সর্বশেষ'}
+        </span>
+        <span className="text-[10px] font-semibold text-amber-200 truncate">
+          {wantedLevel > 0
+            ? language === 'en'
+              ? `DMP ALERT (★${wantedLevel}): Suspect spotted in ${currentDistrict.replace('_', ' ')}! Press [X] near Police Box for Cha-Pani or [B] Sound Bomb!`
+              : `ডিএমপি অ্যালার্ট (★${wantedLevel}): পুলিশ বক্সের কাছে [X] চেপে চা-পানি মীমাংসা বা [B] সাউন্ড বম্ব ব্যবহার করুন!`
+            : language === 'en'
+            ? DHAKA_BREAKING_NEWS[newsIdx].en
+            : DHAKA_BREAKING_NEWS[newsIdx].bn}
+        </span>
+      </div>
     </div>
   );
 };

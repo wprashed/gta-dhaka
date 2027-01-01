@@ -517,6 +517,7 @@ export class DhakaCityEngine {
   private missionBeamMesh!: THREE.Mesh;
   private missionRingMesh!: THREE.Mesh;
   private launchBoats: THREE.Group[] = [];
+  private fanushLanterns: THREE.Group | null = null;
 
   // Input State
   private keys = new Set<string>();
@@ -575,6 +576,7 @@ export class DhakaCityEngine {
     this.spawnInitialNPCs();
     this.setupMissionMarker();
     this.setupRainParticles();
+    this.setupNightFanushLanterns();
     this.bindEvents();
 
     this.animate();
@@ -9429,6 +9431,33 @@ export class DhakaCityEngine {
     this.scene.add(this.rainSystem);
   }
 
+  private setupNightFanushLanterns() {
+    const group = new THREE.Group();
+    const colors = ['#f97316', '#facc15', '#fb7185', '#fb923c', '#fde047'];
+    const lanternGeo = new THREE.CylinderGeometry(0.45, 0.25, 0.95, 8);
+    for (let i = 0; i < 28; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length],
+        transparent: true,
+        opacity: 0.9,
+      });
+      const mesh = new THREE.Mesh(lanternGeo, mat);
+      mesh.position.set(
+        (Math.random() - 0.5) * 260,
+        14 + Math.random() * 55,
+        (Math.random() - 0.5) * 260
+      );
+      mesh.userData = {
+        speedY: 0.8 + Math.random() * 1.1,
+        swayPhase: Math.random() * Math.PI * 2,
+      };
+      group.add(mesh);
+    }
+    group.visible = false;
+    this.fanushLanterns = group;
+    this.scene.add(group);
+  }
+
   private bindEvents() {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
@@ -9641,6 +9670,31 @@ export class DhakaCityEngine {
       this.handleTalkToNPC();
     }
 
+    if (code === 'KeyB') {
+      dhakaAudio.playSoundBomb();
+      dhakaAudio.playBanglaCallout('soundbomb');
+      this.hornFlashTimer = 0.55;
+      const srcX = this.activeVehicleId
+        ? (this.vehicles.find((v) => v.id === this.activeVehicleId)?.x ?? this.playerPos.x)
+        : this.playerPos.x;
+      const srcZ = this.activeVehicleId
+        ? (this.vehicles.find((v) => v.id === this.activeVehicleId)?.z ?? this.playerPos.z)
+        : this.playerPos.z;
+      this.alertPedestriansAhead(srcX, srcZ, this.playerRotation);
+      // Scatter nearby small traffic vehicles slightly outward from the Sound Bomb blast
+      for (const tv of this.vehicles) {
+        if (tv.id === this.activeVehicleId) continue;
+        const dx = tv.x - srcX;
+        const dz = tv.z - srcZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.5 && dist < 24 && tv.type !== 'bus') {
+          tv.speed = Math.max(tv.speed, 9);
+          tv.x += (dx / dist) * 0.45;
+          tv.z += (dz / dist) * 0.45;
+        }
+      }
+    }
+
     if (code === 'KeyH') {
       if (this.activeVehicleId) {
         const veh = this.vehicles.find((v) => v.id === this.activeVehicleId);
@@ -9661,6 +9715,20 @@ export class DhakaCityEngine {
 
     if (code === 'KeyV') {
       store.cycleCameraMode();
+    }
+
+    if (code === 'KeyX' && store.wantedLevel > 0 && store.wantedLevel <= 2) {
+      const policeBoxes: Array<[number, number]> = [
+        [16.5, 16.5],
+        [16.5, 160],
+        [204, 159],
+      ];
+      const nearBox = policeBoxes.some(
+        ([bx, bz]) => Math.hypot(this.playerPos.x - bx, this.playerPos.z - bz) < 12
+      );
+      if (nearBox && store.clearHeatViaBribe()) {
+        return;
+      }
     }
 
     if (
@@ -12439,6 +12507,24 @@ export class DhakaCityEngine {
       }
     }
 
+    if (this.fanushLanterns) {
+      const currHour = useGameStore.getState().timeOfDay;
+      const isNightSky = currHour >= 18.5 || currHour < 5.2;
+      this.fanushLanterns.visible = isNightSky && !insideJfpNow;
+      if (this.fanushLanterns.visible) {
+        this.fanushLanterns.position.set(this.playerPos.x, 0, this.playerPos.z);
+        const nowSec = performance.now() * 0.001;
+        for (const child of this.fanushLanterns.children) {
+          const ud = child.userData as { speedY: number; swayPhase: number };
+          child.position.y += ud.speedY * dt;
+          child.position.x += Math.sin(nowSec + ud.swayPhase) * 0.35 * dt;
+          if (child.position.y > 78) {
+            child.position.y = 12 + Math.random() * 6;
+          }
+        }
+      }
+    }
+
     const t = performance.now() * 0.0015;
     const waveScale = isRain ? 1.8 : 1.0;
     this.launchBoats.forEach((b, idx) => {
@@ -13593,6 +13679,11 @@ export class DhakaCityEngine {
 
         if (Math.abs(veh.speed) > 4.5) {
           dhakaAudio.playSfx('crash');
+          const lossAmt = Math.round(Math.abs(veh.speed) * 450);
+          store.addNationalLoss(lossAmt);
+          if (Math.abs(veh.speed) > 9) {
+            dhakaAudio.playBanglaCallout('crash');
+          }
           this.cameraTrauma = Math.min(
             1.0,
             this.cameraTrauma + Math.abs(veh.speed) / 12
