@@ -1693,6 +1693,72 @@ export const PauseMenuModal: React.FC = () => {
               </div>
             </div>
 
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+              <div>
+                <p className="text-sm font-bold text-white">
+                  {language === 'en'
+                    ? 'Portable Save File Backup'
+                    : 'সেভ ফাইল ব্যাকআপ ও রিস্টোর'}
+                </p>
+                <p className="text-xs text-slate-400">
+                  Export or restore your Dhaka City progress (.json) across
+                  devices.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    saveGameToStorage();
+                    const raw = localStorage.getItem('dhaka_city_save_v1') || '{}';
+                    const blob = new Blob([raw], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `dhaka-city-save-v0.3.0.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-black uppercase"
+                >
+                  Export Save
+                </button>
+                <label className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs font-bold uppercase cursor-pointer hover:bg-slate-700">
+                  Import
+                  <input
+                    type="file"
+                    accept="application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      file.text().then((txt) => {
+                        try {
+                          JSON.parse(txt);
+                          localStorage.setItem('dhaka_city_save_v1', txt);
+                          showBanner({
+                            titleEn: 'SAVE BACKUP RESTORED',
+                            titleBn: 'সেভ ফাইল রিস্টোর হয়েছে',
+                            subtitleEn: 'Reloading your saved Dhaka progress...',
+                            subtitleBn: 'সেভ লোড হচ্ছে...',
+                            tone: 'green',
+                          });
+                          setTimeout(() => window.location.reload(), 600);
+                        } catch {
+                          showBanner({
+                            titleEn: 'INVALID SAVE FILE',
+                            titleBn: 'ভুল সেভ ফাইল',
+                            subtitleEn: 'Could not parse JSON save data.',
+                            subtitleBn: 'সঠিক JSON ফাইল দিন।',
+                            tone: 'red',
+                          });
+                        }
+                      });
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+
             <div className="space-y-3">
               <div>
                 <div className="flex justify-between text-xs font-bold mb-1">

@@ -1,12 +1,13 @@
 {
   "name": "dhaka-city-open-world",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "desktop": "electron electron/main.cjs",
     "test:elevation": "node --test scripts/test-elevation.ts scripts/test-store-persistence.ts",
     "test:smoke": "node scripts/test-smoke.mjs",
     "test": "npm run test:elevation && npm run test:smoke"
