@@ -1243,15 +1243,15 @@ export function createVehicleMesh(
 
     // 1. 3 Realistic Wire-Spoked Bicycle/Rickshaw Wheels
     const frontWheel = createSpokedRickshawWheel(0.41);
-    frontWheel.position.set(0, 0.41, 1.12);
+    frontWheel.position.set(0, 0.48, 1.12);
     group.add(frontWheel);
 
     const rearWheelL = createSpokedRickshawWheel(0.42);
-    rearWheelL.position.set(-0.7, 0.42, -0.78);
+    rearWheelL.position.set(-0.7, 0.49, -0.78);
     group.add(rearWheelL);
 
     const rearWheelR = createSpokedRickshawWheel(0.42);
-    rearWheelR.position.set(0.7, 0.42, -0.78);
+    rearWheelR.position.set(0.7, 0.49, -0.78);
     group.add(rearWheelR);
 
     // Teal-blue curved painted mudguards over all 3 wheels
@@ -1269,7 +1269,7 @@ export function createVehicleMesh(
         ).rotateZ(Math.PI / 2),
         mudguardTealMat
       );
-      fender.position.set(wx, 0.43, -0.78);
+      fender.position.set(wx, 0.5, -0.78);
       group.add(fender);
     });
     const frontFender = new THREE.Mesh(
@@ -1285,7 +1285,7 @@ export function createVehicleMesh(
       ).rotateZ(Math.PI / 2),
       mudguardTealMat
     );
-    frontFender.position.set(0, 0.42, 1.12);
+    frontFender.position.set(0, 0.49, 1.12);
     group.add(frontFender);
 
     // 2. Tubular Diamond Bicycle Frame, Rear Leaf-Spring Axle, Chainring & Handlebars
@@ -1439,8 +1439,8 @@ export function createVehicleMesh(
       bevelSize: 0.03,
       bevelSegments: 4,
     });
-    hoodArchGeo.rotateY(Math.PI / 2);
-    hoodArchGeo.translate(-0.62, 0, 0);
+    hoodArchGeo.rotateY(-Math.PI / 2);
+    hoodArchGeo.translate(0.62, 0, 0);
 
     const curvedHood = new THREE.Mesh(hoodArchGeo, hoodMat);
     curvedHood.castShadow = true;
