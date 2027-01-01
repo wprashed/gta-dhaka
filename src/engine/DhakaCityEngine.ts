@@ -6150,55 +6150,65 @@ export class DhakaCityEngine {
    * Clean promenade terminal flanking the Hatirjheel Tied-Arch Bridge.
    */
   private buildHatirjheelArchedBridgeAndPromenade() {
-    const hx = 220;
-    const hz = -5;
+    // Place Hatirjheel Water Taxi Ghat cleanly in the northern lake basin (Z = -34),
+    // well clear of the Z = 0 EW causeway road (-11..+11) and X = 220 bridge (209..231).
+    const hx = 192;
+    const hz = -34;
 
     const steelWhiteMat = new THREE.MeshStandardMaterial({
       color: '#f8fafc',
       metalness: 0.75,
       roughness: 0.25,
     });
-    const canopyMat = new THREE.MeshStandardMaterial({
+    const canopyMat = new THREE.MeshPhysicalMaterial({
       color: '#0284c7',
-      roughness: 0.4,
+      roughness: 0.32,
+      metalness: 0.25,
+      clearcoat: 0.65,
     });
+    const woodTex = loadRealTexture('/textures/hardwood2_diffuse.jpg', 2, 6, true);
     const woodJettyMat = new THREE.MeshStandardMaterial({
-      color: '#78350f',
-      roughness: 0.85,
-    });
-    const taxiBoatMat = new THREE.MeshStandardMaterial({
-      color: '#0284c7',
-      roughness: 0.35,
-    });
-    const cabinWhiteMat = new THREE.MeshStandardMaterial({
-      color: '#f8fafc',
-      roughness: 0.45,
+      map: woodTex,
+      color: '#d97706',
+      roughness: 0.82,
     });
 
     const jettyGroup = new THREE.Group();
     jettyGroup.position.set(hx, 0, hz);
 
-    // Timber Pier Jetty + Mooring Pilings + Covered Terminal Canopy
-    const jetty = this.sharedBox(6.8, 0.45, 20, woodJettyMat, -16, 0.25, 0);
-    const canopyRoof = this.sharedBox(5.6, 0.18, 16, canopyMat, -16, 3.35, 0);
-    jettyGroup.add(jetty, canopyRoof);
+    // Timber Pier Jetty + Mooring Bollards + Covered Terminal Canopy
+    const jetty = this.sharedBox(6.8, 0.45, 20, woodJettyMat, 0, 0.25, 0);
+    jetty.castShadow = true;
+    jetty.receiveShadow = true;
+    const canopyRoof = this.sharedBox(5.6, 0.18, 16, canopyMat, 0, 3.35, 0);
+    canopyRoof.castShadow = true;
+    const fascia = this.sharedBox(5.8, 0.28, 16.2, steelWhiteMat, 0, 3.45, 0);
+    jettyGroup.add(jetty, canopyRoof, fascia);
     [-6.5, 0, 6.5].forEach((pz) => {
-      [-18.2, -13.8].forEach((px) => {
+      [-2.2, 2.2].forEach((px) => {
         const post = new THREE.Mesh(this.cylCache(0.1, 0.12, 3.1, 8), steelWhiteMat);
         post.position.set(px, 1.8, pz);
         jettyGroup.add(post);
       });
+      const bollard = new THREE.Mesh(
+        this.cylCache(0.14, 0.16, 0.45, 10),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.7, roughness: 0.35 })
+      );
+      bollard.position.set(-2.9, 0.68, pz);
+      jettyGroup.add(bollard);
     });
 
-    // Two Realistic Covered-Cabin Hatirjheel Water Taxis Moored at Jetty
-    [-5.2, 5.2].forEach((bz) => {
-      const boatHull = new THREE.Mesh(this.boxCache(2.7, 0.85, 6.4), taxiBoatMat);
-      boatHull.position.set(-21.2, 0.35, bz);
-      const boatCabin = new THREE.Mesh(this.boxCache(2.2, 1.05, 4.2), cabinWhiteMat);
-      boatCabin.position.set(-21.2, 1.25, bz);
-      const yellowTrim = new THREE.Mesh(this.boxCache(2.76, 0.18, 6.45), new THREE.MeshBasicMaterial({ color: '#facc15' }));
-      yellowTrim.position.set(-21.2, 0.72, bz);
-      jettyGroup.add(boatHull, boatCabin, yellowTrim);
+    // Two Realistic Sculpted 3D Hatirjheel Water Taxis Moored Alongside the Pier
+    [-5.4, 5.4].forEach((bz, idx) => {
+      const waterTaxi = createVehicleMesh(
+        'boat',
+        idx === 0 ? '#0284c7' : '#0f766e',
+        idx + 11,
+        false
+      );
+      waterTaxi.position.set(-5.6, 0.08, bz);
+      waterTaxi.rotation.y = idx === 0 ? 0.06 : -0.05;
+      jettyGroup.add(waterTaxi);
     });
 
     this.scene.add(jettyGroup);
@@ -8645,14 +8655,28 @@ export class DhakaCityEngine {
       roof.castShadow = true;
       grp.add(roof);
 
-      // Fuel pumps
+      // Concrete pump island + realistic CNG dispensers with digital meter screens & hoses
+      const island = new THREE.Mesh(
+        this.boxCache(5.2, 0.18, 1.4),
+        new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.85 })
+      );
+      island.position.set(0, 0.09, 0);
+      grp.add(island);
+
       [-1.6, 1.6].forEach((px) => {
-        const pump = new THREE.Mesh(this.boxCache(0.7, 1.3, 0.5), cartFrameMat);
-        pump.position.set(px, 0.65, 0);
-        grp.add(pump);
-        const head = new THREE.Mesh(this.boxCache(0.75, 0.35, 0.55), canopyBlueMat);
-        head.position.set(px, 1.45, 0);
-        grp.add(head);
+        const pump = new THREE.Mesh(this.boxCache(0.7, 1.35, 0.52), cartFrameMat);
+        pump.position.set(px, 0.76, 0);
+        const screen = new THREE.Mesh(
+          this.boxCache(0.46, 0.32, 0.55),
+          new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+        );
+        screen.position.set(px, 1.08, 0);
+        const head = new THREE.Mesh(
+          this.boxCache(0.78, 0.32, 0.58),
+          blue ? canopyBlueMat : canopyGreenMat
+        );
+        head.position.set(px, 1.56, 0);
+        grp.add(pump, screen, head);
       });
 
       this.scene.add(grp);
