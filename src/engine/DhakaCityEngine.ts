@@ -2990,6 +2990,43 @@ export class DhakaCityEngine {
       { x: -140, z: 494, w: 32, d: 26, h: 22, style: 'residential', color: '#cbd5e1', signIndex: 7 },
       { x: 140, z: 494, w: 32, d: 26, h: 22, style: 'residential', color: '#94a3b8', signIndex: 5 },
       { x: 34, z: 540, w: 40, d: 30, h: 24, style: 'commercial', color: '#334155', signIndex: 1 },
+
+      // --- OUTER DHAKA CORRIDORS: UTTARA NORTH / DIABARI / TONGI / SAVAR / PURBACHAL / JATRABARI ---
+      // Uttara Sectors 10, 12, 14 & Diabari Metro Depot Surroundings (Z: -690 .. -1220)
+      { x: -65, z: -695, w: 34, d: 26, h: 30, style: 'commercial', color: '#e0f2fe', signIndex: 2 },
+      { x: -245, z: -695, w: 30, d: 24, h: 26, style: 'residential', color: '#fef3c7', signIndex: 4 },
+      { x: -310, z: -760, w: 32, d: 26, h: 28, style: 'residential', color: '#dcfce7', signIndex: 1 },
+      { x: -85, z: -935, w: 36, d: 28, h: 34, style: 'modern_glass', color: '#38bdf8', signIndex: 6 },
+      { x: -245, z: -935, w: 30, d: 26, h: 26, style: 'residential', color: '#fed7aa', signIndex: 0 },
+      { x: -95, z: -1185, w: 38, d: 28, h: 32, style: 'commercial', color: '#bae6fd', signIndex: 3 },
+      { x: -260, z: -1185, w: 34, d: 26, h: 28, style: 'residential', color: '#e2e8f0', signIndex: 5 },
+      { x: 85, z: -720, w: 34, d: 26, h: 30, style: 'commercial', color: '#cbd5e1', signIndex: 7 },
+      { x: 155, z: -720, w: 32, d: 26, h: 26, style: 'residential', color: '#fde68a', signIndex: 2 },
+      { x: 95, z: -960, w: 38, d: 28, h: 28, style: 'commercial', color: '#94a3b8', signIndex: 1 },
+      { x: 295, z: -960, w: 36, d: 28, h: 26, style: 'commercial', color: '#64748b', signIndex: 4 },
+
+      // Gabtoli, Mirpur-12 & Savar-Hemayetpur Western Highway (X: -635 .. -880)
+      { x: -645, z: -245, w: 32, d: 26, h: 26, style: 'commercial', color: '#fed7aa', signIndex: 5 },
+      { x: -645, z: 75, w: 34, d: 26, h: 24, style: 'commercial', color: '#bae6fd', signIndex: 0 },
+      { x: -710, z: 75, w: 30, d: 24, h: 22, style: 'residential', color: '#fef08a', signIndex: 3 },
+      { x: -845, z: -85, w: 36, d: 28, h: 28, style: 'commercial', color: '#cbd5e1', signIndex: 6 },
+      { x: -845, z: -245, w: 34, d: 26, h: 26, style: 'residential', color: '#bbf7d0', signIndex: 2 },
+      { x: -845, z: 85, w: 34, d: 26, h: 24, style: 'commercial', color: '#fde68a', signIndex: 1 },
+
+      // Purbachal Smart City & Eastern Outer Boulevard (X: +705 .. +895)
+      { x: 715, z: -245, w: 36, d: 28, h: 36, style: 'modern_glass', color: '#0ea5e9', signIndex: 7 },
+      { x: 715, z: -385, w: 34, d: 28, h: 34, style: 'modern_glass', color: '#38bdf8', signIndex: 4 },
+      { x: 715, z: -85, w: 32, d: 26, h: 28, style: 'commercial', color: '#e0e7ff', signIndex: 2 },
+      { x: 895, z: -245, w: 34, d: 26, h: 30, style: 'modern_glass', color: '#06b6d4', signIndex: 5 },
+      { x: 895, z: -385, w: 32, d: 26, h: 28, style: 'residential', color: '#ccfbf1', signIndex: 1 },
+
+      // Keraniganj South, Postogola & Jatrabari Corridor (Z: +540 .. +705)
+      { x: -245, z: 540, w: 34, d: 26, h: 24, style: 'commercial', color: '#fed7aa', signIndex: 3 },
+      { x: -315, z: 685, w: 32, d: 26, h: 22, style: 'residential', color: '#e2e8f0', signIndex: 6 },
+      { x: -115, z: 685, w: 36, d: 28, h: 26, style: 'commercial', color: '#cbd5e1', signIndex: 0 },
+      { x: 285, z: 545, w: 36, d: 28, h: 28, style: 'commercial', color: '#fde047', signIndex: 4 },
+      { x: 355, z: 685, w: 34, d: 26, h: 26, style: 'residential', color: '#bbf7d0', signIndex: 2 },
+      { x: 115, z: 685, w: 36, d: 28, h: 26, style: 'commercial', color: '#bae6fd', signIndex: 7 },
     ];
 
     const balconyMat = new THREE.MeshStandardMaterial({
@@ -5194,6 +5231,69 @@ export class DhakaCityEngine {
     nmGroup.add(clockFace);
 
     this.scene.add(nmGroup);
+
+    // --- 4. OUTER DHAKA REGIONAL SHOPPING MALLS (Uttara Mascot Plaza, Savar/Gabtoli City Centre, Jatrabari Mega Plaza) ---
+    const outerMalls: Array<{
+      x: number;
+      z: number;
+      bn: string;
+      en: string;
+      tag: string;
+      col: string;
+    }> = [
+      {
+        x: -95,
+        z: -760,
+        bn: 'উত্তরা রাজলক্ষ্মী ও ম্যাসকট প্লাজা',
+        en: 'UTTARA MASCOT PLAZA MALL',
+        tag: 'FASHION, TECH & ROOFTOP FOOD COURT',
+        col: '#0284c7',
+      },
+      {
+        x: -645,
+        z: -85,
+        bn: 'গাবতলী ও সাভার সিটি সেন্টার',
+        en: 'SAVAR CITY CENTRE MALL',
+        tag: 'WESTERN DHAKA HYPERMARKET & CINEPLEX',
+        col: '#7c3aed',
+      },
+      {
+        x: 115,
+        z: 565,
+        bn: 'যাত্রাবাড়ী ও কেরানীগঞ্জ মেগা প্লাজা',
+        en: 'JATRABARI MEGA SHOPPING PLAZA',
+        tag: 'SOUTH DHAKA WHOLESALE & LIFESTYLE HUB',
+        col: '#059669',
+      },
+    ];
+
+    outerMalls.forEach((m) => {
+      const mGroup = new THREE.Group();
+      mGroup.position.set(m.x, 0, m.z);
+      const base = this.sharedBox(48, 22, 38, marbleMat, 0, 11, 0);
+      base.castShadow = true;
+      base.receiveShadow = true;
+      const atrium = this.sharedBox(34, 14, 28, glassMat, 0, 26, 0);
+      const mSignTex = createMallSignboardTexture(m.bn, m.en, m.tag, m.col);
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(26, 5.5, 0.5),
+        new THREE.MeshBasicMaterial({ map: mSignTex })
+      );
+      signBoard.position.set(0, 17.5, 19.3);
+      const signBack = signBoard.clone();
+      signBack.position.set(0, 17.5, -19.3);
+      signBack.rotation.y = Math.PI;
+      mGroup.add(base, atrium, signBoard, signBack);
+      this.scene.add(mGroup);
+
+      this.buildingColliders.push({
+        minX: m.x - 24,
+        maxX: m.x + 24,
+        minZ: m.z - 19,
+        maxZ: m.z + 19,
+        tag: 'outer_shopping_mall',
+      });
+    });
   }
 
   /**
