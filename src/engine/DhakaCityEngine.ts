@@ -518,6 +518,8 @@ export class DhakaCityEngine {
   private missionRingMesh!: THREE.Mesh;
   private launchBoats: THREE.Group[] = [];
   private fanushLanterns: THREE.Group | null = null;
+  private loadSheddingTimer = 0;
+  private mobAggroTimer = 0;
 
   // Input State
   private keys = new Set<string>();
@@ -9456,6 +9458,49 @@ export class DhakaCityEngine {
     group.visible = false;
     this.fanushLanterns = group;
     this.scene.add(group);
+
+    // Shahbagh Flower Stalls (x=-14, z=155), Gulistan Zero Point Hawkers (x=105, z=165), Jatrabari Potholes (x=180, z=240)
+    const flowerColors = ['#f97316', '#facc15', '#ec4899', '#ef4444'];
+    const stallWoodMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.85 });
+    const tarpBlueMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.7 });
+    [
+      { x: -16, z: 152 },
+      { x: -16, z: 158 },
+      { x: 102, z: 162 },
+      { x: 108, z: 168 },
+    ].forEach((st, idx) => {
+      const sg = new THREE.Group();
+      sg.position.set(st.x, 0, st.z);
+      sg.add(this.sharedBox(2.4, 0.85, 1.3, stallWoodMat, 0, 0.42, 0));
+      sg.add(this.sharedBox(2.7, 0.08, 1.6, tarpBlueMat, 0, 2.25, 0));
+      for (let b = -0.7; b <= 0.7; b += 0.7) {
+        const basket = new THREE.Mesh(
+          this.cylCache(0.28, 0.2, 0.35, 8),
+          new THREE.MeshStandardMaterial({
+            color: flowerColors[(idx + Math.round(b + 1)) % flowerColors.length],
+            roughness: 0.65,
+          })
+        );
+        basket.position.set(b, 1.0, 0);
+        sg.add(basket);
+      }
+      this.scene.add(sg);
+    });
+
+    const potholeMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      roughness: 0.15,
+      metalness: 0.65,
+    });
+    [
+      [174, 238],
+      [182, 242],
+      [189, 239],
+    ].forEach(([px, pz]) => {
+      const ph = new THREE.Mesh(this.cylCache(1.3, 1.45, 0.03, 10), potholeMat);
+      ph.position.set(px, 0.075, pz);
+      this.scene.add(ph);
+    });
   }
 
   private bindEvents() {
@@ -9674,6 +9719,7 @@ export class DhakaCityEngine {
       dhakaAudio.playSoundBomb();
       dhakaAudio.playBanglaCallout('soundbomb');
       this.hornFlashTimer = 0.55;
+      this.loadSheddingTimer = Math.max(this.loadSheddingTimer, 4.5);
       const srcX = this.activeVehicleId
         ? (this.vehicles.find((v) => v.id === this.activeVehicleId)?.x ?? this.playerPos.x)
         : this.playerPos.x;
@@ -12366,7 +12412,11 @@ export class DhakaCityEngine {
         sMat.visible = sMat.opacity > 0.01;
       }
 
-      const nightWindowGlow = isNight ? 1.55 : isGolden ? 0.65 : 0.0;
+      if (this.loadSheddingTimer > 0) {
+        this.loadSheddingTimer = Math.max(0, this.loadSheddingTimer - envDt);
+      }
+      const blackoutScale = this.loadSheddingTimer > 0 ? 0.06 : 1.0;
+      const nightWindowGlow = (isNight ? 1.55 : isGolden ? 0.65 : 0.0) * blackoutScale;
       for (let i = 0; i < this.buildingEmissiveMats.length; i++) {
         this.buildingEmissiveMats[i].emissiveIntensity = THREE.MathUtils.lerp(
           this.buildingEmissiveMats[i].emissiveIntensity,
@@ -12374,8 +12424,8 @@ export class DhakaCityEngine {
           envDt * 2.8
         );
       }
-      const lampLit = isNight || isRain || isGolden;
-      const stdLampIntensity = isNight ? 1.45 : isRain ? 1.05 : isGolden ? 0.75 : 0.06;
+      const lampLit = (isNight || isRain || isGolden) && blackoutScale > 0.2;
+      const stdLampIntensity = (isNight ? 1.45 : isRain ? 1.05 : isGolden ? 0.75 : 0.06) * blackoutScale;
       for (let i = 0; i < this.streetLampStdMats.length; i++) {
         this.streetLampStdMats[i].emissiveIntensity = THREE.MathUtils.lerp(
           this.streetLampStdMats[i].emissiveIntensity,
@@ -13683,6 +13733,10 @@ export class DhakaCityEngine {
           store.addNationalLoss(lossAmt);
           if (Math.abs(veh.speed) > 9) {
             dhakaAudio.playBanglaCallout('crash');
+            if (this.mobAggroTimer <= 0) {
+              this.mobAggroTimer = 9.0;
+              dhakaAudio.playBanglaCallout('crowd');
+            }
           }
           this.cameraTrauma = Math.min(
             1.0,
@@ -15109,11 +15163,23 @@ export class DhakaCityEngine {
     // Modulate crowd murmur & people talking density based on nearby pedestrians
     let nearbyPedCount = 0;
     let closestPedDist = 999;
+    if (this.mobAggroTimer > 0) {
+      this.mobAggroTimer = Math.max(0, this.mobAggroTimer - dt);
+    }
     for (const npc of this.npcs) {
       if (npc.isDead) continue;
       const d = Math.hypot(npc.x - this.playerPos.x, npc.z - this.playerPos.z);
       if (d < 30) nearbyPedCount++;
       if (d < closestPedDist) closestPedDist = d;
+
+      // Angry Dhaka Crowd ("ধোলাই") mechanic: nearby pedestrians chase after crashes
+      if (this.mobAggroTimer > 0 && d > 1.8 && d < 22) {
+        const dx = this.playerPos.x - npc.x;
+        const dz = this.playerPos.z - npc.z;
+        npc.x += (dx / d) * 3.8 * dt;
+        npc.z += (dz / d) * 3.8 * dt;
+        npc.rotation = Math.atan2(dx, dz);
+      }
     }
 
     const crowdDensity = Math.min(1.0, nearbyPedCount / 4);

@@ -522,6 +522,47 @@ export const MinimapHUD: React.FC = () => {
         </div>
       </div>
 
+      {/* Contextual Next-Objective Distance Pill (Baper Rasta style) */}
+      {(() => {
+        const allM = [...STORY_MISSIONS, ...SIDE_MISSIONS];
+        const m = allM.find((x) => x.id === activeMissionId);
+        const step = m ? m.steps[activeMissionStepIndex] : null;
+        const target = activeFareJob
+          ? {
+              x: activeFareJob.dropX,
+              z: activeFareJob.dropZ,
+              label: language === 'en' ? 'Fare Drop' : 'যাত্রী গন্তব্য',
+              icon: '🚖',
+            }
+          : customWaypoint
+          ? {
+              x: customWaypoint.x,
+              z: customWaypoint.z,
+              label: customWaypoint.name,
+              icon: '📍',
+            }
+          : step
+          ? {
+              x: step.targetX,
+              z: step.targetZ,
+              label: language === 'en' ? step.instructionEn : step.instructionBn,
+              icon: '🎯',
+            }
+          : null;
+        if (!target) return null;
+        const distM = Math.round(Math.hypot(target.x - playerX, target.z - playerZ));
+        return (
+          <div className="w-full bg-slate-950/90 border border-amber-500/40 rounded-full px-2.5 py-0.5 flex items-center justify-between gap-1.5 text-[10px] shadow">
+            <span className="truncate text-amber-200 font-bold">
+              {target.icon} {target.label}
+            </span>
+            <span className="font-mono font-black text-emerald-400 shrink-0">
+              {distM}m
+            </span>
+          </div>
+        );
+      })()}
+
       {/* GTA V-Style Integrated Vitals Bars (Health, Armor, Stamina) */}
       <div className="flex flex-col gap-1 w-full px-0.5">
         <div className="flex items-center gap-1.5 w-full">
