@@ -541,7 +541,10 @@ export const MainMenuScreen: React.FC = () => {
           Procedural Web Audio: Dhaka Horns, Rickshaw Bells, CNG Engine & Bangla
           FM Radio
         </span>
-        <span>Currency: Bangladeshi Taka (৳) • Target: 60 FPS WebGL</span>
+        <span>
+          v0.3.0 • Keyboard / Touch / Gamepad Ready • Bangladeshi Taka (৳) •
+          60 FPS WebGL
+        </span>
       </div>
     </div>
   );

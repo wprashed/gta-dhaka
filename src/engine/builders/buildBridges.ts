@@ -108,7 +108,7 @@ export function buildBurigangaRiverBridgesInScene(ctx: BurigangaBridgeContext) {
   }
 
   [zStart, zEnd].forEach((az) => {
-    const abut = ctx.sharedBox(bridgeW + 2.4, 2.2, 4.5, pierMat, bridgeX, 0.2, az);
+    const abut = ctx.sharedBox(bridgeW + 2.4, 2.2, 4.5, pierMat, bridgeX, -1.12, az);
     ctx.scene.add(abut);
   });
 
@@ -238,7 +238,7 @@ export function buildBurigangaRiverBridgesInScene(ctx: BurigangaBridgeContext) {
     ctx.scene.add(oDeck, oAsphalt, oWalkL, oWalkR, oCenterN, oCenterS);
 
     [zStart, zEnd].forEach((az) => {
-      ctx.scene.add(ctx.sharedBox(oW + 1.8, 1.8, 3.6, pierMat, ox, 0.1, az));
+      ctx.scene.add(ctx.sharedBox(oW + 1.8, 1.8, 3.6, pierMat, ox, -0.92, az));
     });
 
     [-oW / 2 + 0.25, oW / 2 - 0.25].forEach((gx) => {

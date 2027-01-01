@@ -6,6 +6,33 @@ const canvasCache = new Map<string, THREE.CanvasTexture>();
 const imageTextureCache = new Map<string, THREE.Texture>();
 const textureLoader = new THREE.TextureLoader();
 
+export const BANGLA_FONT =
+  '"Noto Sans Bengali", "Hind Siliguri", "Bangla Sangam MN", "Kohinoor Bangla", system-ui, sans-serif';
+export const SANS_FONT = '"Inter", system-ui, -apple-system, sans-serif';
+
+/**
+ * Measures text and scales font size down smoothly so text always fits inside maxWidth
+ * without clipping, overflowing borders, or overlapping adjacent badges.
+ */
+export function fitTextToWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  weight: string,
+  maxFontSize: number,
+  minFontSize: number,
+  fontFamily: string,
+  maxWidth: number
+): number {
+  let size = maxFontSize;
+  while (size > minFontSize) {
+    ctx.font = `${weight} ${size}px ${fontFamily}`;
+    if (ctx.measureText(text).width <= maxWidth) break;
+    size -= 2;
+  }
+  ctx.font = `${weight} ${size}px ${fontFamily}`;
+  return size;
+}
+
 export function loadRealTexture(
   url: string,
   repeatX = 1,
@@ -76,27 +103,28 @@ export function createBanglaSignTexture(index: number): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
   ctx.fillText('DHAKA • VERIFIED', 895, 52);
 
-  // Drop-shadowed Bangla Shopfront Header
+  // Drop-shadowed Bangla Shopfront Header (auto-fitted inside padded board frame)
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.65)';
   ctx.shadowBlur = 10;
   ctx.shadowOffsetY = 3;
   ctx.fillStyle = sign.fg;
-  ctx.font = 'bold 68px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(sign.titleBn, 520, 128);
+  fitTextToWidth(ctx, sign.titleBn, 'bold', 62, 30, BANGLA_FONT, 860);
+  ctx.fillText(sign.titleBn, 512, 134, 860);
   ctx.restore();
 
   // Horizontal accent rule + English brand subtitle
   ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  ctx.fillRect(160, 194, 704, 2);
+  ctx.fillRect(140, 194, 744, 2);
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '800 34px "Inter", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(sign.subEn.toUpperCase(), 520, 240);
+  const subText = sign.subEn.toUpperCase();
+  fitTextToWidth(ctx, subText, '800', 34, 18, SANS_FONT, 840);
+  ctx.fillText(subText, 512, 240, 840);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -151,20 +179,21 @@ export function createHighwaySignTexture(
   ctx.fillText('N1 • RHD', 94, 69);
 
   ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   ctx.fillStyle = '#fde047';
-  ctx.font = 'bold 54px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
-  ctx.fillText(titleBn, 540, 118);
+  fitTextToWidth(ctx, titleBn, 'bold', 52, 26, BANGLA_FONT, 720);
+  ctx.fillText(titleBn, 540, 118, 720);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 36px "Inter", sans-serif';
-  ctx.fillText(titleEn, 512, 208);
+  fitTextToWidth(ctx, titleEn, '800', 36, 20, SANS_FONT, 860);
+  ctx.fillText(titleEn, 512, 204, 860);
 
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
-  ctx.fillRect(100, 250, 824, 3);
+  ctx.fillRect(100, 248, 824, 3);
 
   ctx.fillStyle = '#6ee7b7';
-  ctx.font = 'bold 28px "Inter", sans-serif';
-  ctx.fillText(subText, 512, 296);
+  fitTextToWidth(ctx, subText, 'bold', 28, 16, SANS_FONT, 860);
+  ctx.fillText(subText, 512, 294, 860);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -242,10 +271,10 @@ export function createBuildingFacadeTexture(
   ctx.fillStyle = style === 'modern_glass' ? '#0b1324' : baseColor;
   ctx.fillRect(0, 0, 512, 1024);
 
-  const rows = 14;
-  const cols = style === 'modern_glass' ? 6 : 5;
-  const padX = style === 'modern_glass' ? 10 : 16;
-  const padY = 18;
+  const rows = 6;
+  const cols = style === 'modern_glass' ? 5 : 4;
+  const padX = style === 'modern_glass' ? 12 : 18;
+  const padY = 24;
   const cellW = (512 - padX * (cols + 1)) / cols;
   const cellH = (1024 - padY * (rows + 1)) / rows;
 
@@ -825,23 +854,23 @@ export function createNeonSignTexture(
   });
   ctx.restore();
 
-  // Multi-pass glowing Bangla neon tube typography
+  // Multi-pass glowing Bangla neon tube typography (auto-fitted inside neon frame)
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 78px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+  fitTextToWidth(ctx, textBn, 'bold', 72, 34, BANGLA_FONT, 840);
 
   ctx.shadowColor = neonColor;
-  ctx.shadowBlur = 48;
+  ctx.shadowBlur = 40;
   ctx.fillStyle = neonColor;
-  ctx.fillText(textBn, 512, 198);
+  ctx.fillText(textBn, 512, 192, 840);
 
-  ctx.shadowBlur = 20;
-  ctx.fillText(textBn, 512, 198);
+  ctx.shadowBlur = 16;
+  ctx.fillText(textBn, 512, 192, 840);
 
-  ctx.shadowBlur = 6;
+  ctx.shadowBlur = 5;
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(textBn, 512, 198);
+  ctx.fillText(textBn, 512, 192, 840);
   ctx.restore();
 
   // Glowing horizontal neon divider tube
@@ -851,8 +880,8 @@ export function createNeonSignTexture(
   ctx.shadowBlur = 20;
   ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.moveTo(150, 286);
-  ctx.lineTo(874, 286);
+  ctx.moveTo(130, 284);
+  ctx.lineTo(894, 284);
   ctx.stroke();
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 2;
@@ -861,19 +890,20 @@ export function createNeonSignTexture(
 
   // Multi-pass glowing English subtitle
   if (textEn) {
+    const enUpper = textEn.toUpperCase();
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 44px "Inter", sans-serif';
+    fitTextToWidth(ctx, enUpper, '900', 44, 22, SANS_FONT, 840);
 
     ctx.shadowColor = neonColor;
-    ctx.shadowBlur = 30;
+    ctx.shadowBlur = 28;
     ctx.fillStyle = neonColor;
-    ctx.fillText(textEn.toUpperCase(), 512, 366);
+    ctx.fillText(enUpper, 512, 366, 840);
 
     ctx.shadowBlur = 5;
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(textEn.toUpperCase(), 512, 366);
+    ctx.fillText(enUpper, 512, 366, 840);
     ctx.restore();
   }
 

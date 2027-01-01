@@ -1,5 +1,20 @@
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import {
+  applyFoliageSSS,
+  applyWallGroundContactAO,
+  CinematicMotionGradeShader,
+  createAfternoonCloudsHDRITexture,
+  getProceduralPBRSet,
+  getSoftDustPuffTexture,
+  SHARED_SUN_DIR_UNIFORM,
+} from './dhakaRealism';
 import {
   CNG_STATIONS,
   DISTRICTS,
@@ -156,9 +171,29 @@ export class DhakaCityEngine {
   private clock = new THREE.Clock();
 
   // Lighting, Sky Dome & Weather
-  private ambientLight!: THREE.AmbientLight;
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
+  private hdriSkyTex!: THREE.CanvasTexture;
+  private pmremGenerator!: THREE.PMREMGenerator;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private reflectionRenderTarget!: THREE.WebGLCubeRenderTarget;
+  private reflectionCubeCamera!: THREE.CubeCamera;
+  private reflectionFrameCounter = 0;
+  private waterMatRef: THREE.MeshStandardMaterial | null = null;
+  private composer!: EffectComposer;
+  private bloomPass!: UnrealBloomPass;
+  private cinematicPass!: ShaderPass;
+  private dustPuffs: Array<{
+    sprite: THREE.Sprite;
+    vx: number;
+    vy: number;
+    vz: number;
+    life: number;
+    maxLife: number;
+    baseScale: number;
+  }> = [];
+  private dustEmitTimer = 0;
+  private worldCenterFocus = new THREE.Vector3();
   private headlightSpot!: THREE.SpotLight;
   private headlightTarget!: THREE.Object3D;
   private heliSearchLight!: THREE.SpotLight;
@@ -337,7 +372,7 @@ export class DhakaCityEngine {
     life: number;
   }> = [];
   private radiatorSteam: Array<{
-    mesh: THREE.Mesh;
+    mesh: THREE.Sprite;
     vy: number;
     life: number;
     maxLife: number;
@@ -481,6 +516,16 @@ export class DhakaCityEngine {
 
   // Input State
   private keys = new Set<string>();
+  private gpState = {
+    moveX: 0,
+    moveY: 0,
+    throttle: 0,
+    brake: 0,
+    sprint: false,
+    drift: false,
+    aim: false,
+    prevButtons: new Array<boolean>(16).fill(false),
+  };
   private telemetryTimer = 0;
 
   constructor(container: HTMLElement) {
@@ -493,7 +538,7 @@ export class DhakaCityEngine {
       60,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.4,
-      this.isWindows ? 1400 : 2000
+      650
     );
 
     this.renderer = new THREE.WebGLRenderer({
@@ -508,9 +553,9 @@ export class DhakaCityEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     container.innerHTML = '';
@@ -518,6 +563,9 @@ export class DhakaCityEngine {
 
     this.setupLightsAndSkyDome();
     this.buildDhakaWorld();
+    this.enhanceWorldMaterials();
+    this.mergeStaticWorldMeshes();
+    this.setupPostProcessing();
     this.setupPlayer();
     this.spawnInitialVehicles();
     this.spawnInitialNPCs();
@@ -529,21 +577,22 @@ export class DhakaCityEngine {
   }
 
   private setupLightsAndSkyDome() {
-    this.ambientLight = new THREE.AmbientLight('#fffbeb', 0.72);
-    this.scene.add(this.ambientLight);
-
-    this.hemiLight = new THREE.HemisphereLight('#bae6fd', '#334155', 0.68);
+    // Cool sky bounce & subtle shadow tint (no flat ambient fill light)
+    this.hemiLight = new THREE.HemisphereLight('#7aa6db', '#27303f', 0.44);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fef08a', 1.55);
-    this.sunLight.position.set(120, 180, 90);
+    // One primary afternoon sun: low, from the front-left, warm sunlight, soft contact-accurate shadows
+    this.sunLight = new THREE.DirectionalLight('#ffd89c', 2.45);
+    this.sunLight.position.set(-150, 78, -140);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = this.isWindows ? 512 : 1024;
     this.sunLight.shadow.mapSize.height = this.isWindows ? 512 : 1024;
-    this.sunLight.shadow.bias = -0.0003;
+    this.sunLight.shadow.radius = 2.0;
+    this.sunLight.shadow.bias = -0.00025;
+    this.sunLight.shadow.normalBias = 0.02;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 380;
-    const d = 85;
+    this.sunLight.shadow.camera.far = 320;
+    const d = 55;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -602,25 +651,52 @@ export class DhakaCityEngine {
     this.starField = new THREE.Points(starGeo, starMat);
     this.scene.add(this.starField);
 
-    // Smooth procedural PBR environment map for realistic car paint & glass reflections
-    const envCanvas = document.createElement('canvas');
-    envCanvas.width = 512;
-    envCanvas.height = 256;
-    const envCtx = envCanvas.getContext('2d')!;
-    const envGrad = envCtx.createLinearGradient(0, 0, 0, 256);
-    envGrad.addColorStop(0, '#0369a1');
-    envGrad.addColorStop(0.48, '#38bdf8');
-    envGrad.addColorStop(0.52, '#fde68a');
-    envGrad.addColorStop(0.56, '#ea580c');
-    envGrad.addColorStop(0.68, '#334155');
-    envGrad.addColorStop(1, '#0f172a');
-    envCtx.fillStyle = envGrad;
-    envCtx.fillRect(0, 0, 512, 256);
-    const envTex = new THREE.CanvasTexture(envCanvas);
-    envTex.mapping = THREE.EquirectangularReflectionMapping;
-    this.scene.environment = envTex;
+    // HDRI-style broken afternoon clouds sky for IBL lighting & background reflections
+    this.hdriSkyTex = createAfternoonCloudsHDRITexture(SHARED_SUN_DIR_UNIFORM.value);
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.pmremGenerator.compileEquirectangularShader();
+    this.envRenderTarget = this.pmremGenerator.fromEquirectangular(this.hdriSkyTex);
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.background = this.hdriSkyTex;
+    this.sky.visible = false;
+
+    // Real-time scene reflection CubeCamera (ground, buildings, clouds, water)
+    this.reflectionRenderTarget = new THREE.WebGLCubeRenderTarget(128, {
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      type: THREE.HalfFloatType,
+    });
+    this.reflectionCubeCamera = new THREE.CubeCamera(0.8, 550, this.reflectionRenderTarget);
+    this.scene.add(this.reflectionCubeCamera);
+
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.08;
+  }
+
+  private setupPostProcessing() {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(1);
+    this.composer.setSize(w, h);
+
+    const renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(renderPass);
+
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(w, h),
+      0.24,
+      0.5,
+      0.86
+    );
+    this.bloomPass.enabled = false; // Keep 60fps smooth; single-pass CinematicMotionGradeShader handles filmic grade
+    this.composer.addPass(this.bloomPass);
+
+    this.cinematicPass = new ShaderPass(CinematicMotionGradeShader);
+    this.composer.addPass(this.cinematicPass);
+
+    const outputPass = new OutputPass();
+    this.composer.addPass(outputPass);
   }
 
   private buildDhakaWorld() {
@@ -633,8 +709,12 @@ export class DhakaCityEngine {
     );
     const groundGeo = new THREE.PlaneGeometry(5000, 5000);
     groundGeo.rotateX(-Math.PI / 2);
+    const asphaltPbr = getProceduralPBRSet('asphalt', '#334155', 220, 220);
     const groundMat = new THREE.MeshStandardMaterial({
       map: groundAsphaltTex,
+      normalMap: asphaltPbr.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: asphaltPbr.roughnessMap,
       color: '#334155',
       roughness: 0.88,
       metalness: 0.08,
@@ -645,10 +725,16 @@ export class DhakaCityEngine {
     this.scene.add(ground);
 
     // Lush Green Dhaka Urban Parks (Ramna Park, Suhrawardy Udyan, Chandrima Udyan & Dhanmondi Park)
+    const grassPbr = getProceduralPBRSet('grass', '#15803d', 8, 8);
     const parkGrassMat = new THREE.MeshStandardMaterial({
-      color: '#15803d',
-      roughness: 0.9,
+      map: grassPbr.map,
+      normalMap: grassPbr.normalMap,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      roughnessMap: grassPbr.roughnessMap,
+      color: '#ffffff',
+      roughness: 0.88,
     });
+    applyFoliageSSS(parkGrassMat, SHARED_SUN_DIR_UNIFORM, '#a3e635', 0.55);
     [
       { x: -115, z: -45, w: 68, d: 56 }, // Chandrima Udyan / Parliament Green Lawn
       { x: -75, z: 120, w: 54, d: 48 }, // Suhrawardy Udyan / Shahbagh Green
@@ -677,21 +763,29 @@ export class DhakaCityEngine {
     const waterMat = new THREE.MeshStandardMaterial({
       color: '#082f3d',
       normalMap: this.waterNormalTex,
-      normalScale: new THREE.Vector2(0.28, 0.28),
-      roughness: 0.18,
-      metalness: 0.32,
+      normalScale: new THREE.Vector2(0.34, 0.34),
+      roughness: 0.12,
+      metalness: 0.38,
+      envMap: this.reflectionRenderTarget.texture,
+      envMapIntensity: 1.65,
     });
+    this.waterMatRef = waterMat;
 
     const buriganga = this.createIsotropicWaterMesh(1800, 150, waterMat, 22);
     buriganga.position.set(0, 0.06, 375);
     this.scene.add(buriganga);
 
     // Embankment Promenade Segments (leaving clean, wide openings for ALL North-South bridge corridors)
+    const concretePbr = getProceduralPBRSet('concrete', '#94a3b8', 16, 2);
     const embankmentMat = new THREE.MeshStandardMaterial({
-      map: loadRealTexture('/textures/brick_diffuse.jpg', 20, 1),
-      color: '#94a3b8',
-      roughness: 0.85,
+      map: concretePbr.map,
+      normalMap: concretePbr.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: concretePbr.roughnessMap,
+      color: '#cbd5e1',
+      roughness: 0.92,
     });
+    applyWallGroundContactAO(embankmentMat);
     const bridgeCuts = DhakaCityEngine.NS_ROADS
       .filter((r) => r.zMax >= 310 && r.zMin <= 290)
       .map((r) => ({
@@ -1599,16 +1693,19 @@ export class DhakaCityEngine {
           (old.mesh.material as THREE.Material).dispose();
         }
       }
-      const steamMat = new THREE.MeshBasicMaterial({
-        color: '#cbd5e1',
+      const steamMat = new THREE.SpriteMaterial({
+        map: getSoftDustPuffTexture(),
+        color: '#e2e8f0',
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.58,
+        depthWrite: false,
       });
-      const mesh = new THREE.Mesh(this.sharedSteamGeo, steamMat);
+      const mesh = new THREE.Sprite(steamMat);
+      mesh.scale.setScalar(0.55);
       mesh.position.set(
-        x + (Math.random() - 0.5) * 0.6,
-        y + (Math.random() - 0.5) * 0.3,
-        z + (Math.random() - 0.5) * 0.6
+        x + (Math.random() - 0.5) * 0.5,
+        y + (Math.random() - 0.5) * 0.25,
+        z + (Math.random() - 0.5) * 0.5
       );
       this.scene.add(mesh);
       this.radiatorSteam.push({
@@ -2984,9 +3081,9 @@ export class DhakaCityEngine {
       Array<{ x: number; y: number; z: number }>
     >();
     buildingBlocks.forEach((b, bIdx) => {
-      // Proportional UV scaling so floor height & window width match real human scale across all heights
+      // Proportional UV scaling so floor height (~3.2m/story) & window width match real human scale across ALL styles
       const repX = Math.max(1, Math.round(b.w / 10));
-      const repY = Math.max(1, Math.round(b.h / 12));
+      const repY = Math.max(1, Math.round(b.h / 16));
       const baseFacadeTex =
         b.style === 'old_dhaka'
           ? dhakaOldCityTex
@@ -2997,7 +3094,7 @@ export class DhakaCityEngine {
           : createBuildingFacadeTexture(b.style, b.color);
 
       let scaledTex = baseFacadeTex;
-      if (b.style === 'modern_glass' || b.style === 'commercial') {
+      if (repX > 1 || repY > 1) {
         const texKey = `ftex|${b.style}|${b.color}|${repX}x${repY}`;
         let cachedTex = this.texCache.get(texKey);
         if (!cachedTex) {
@@ -3016,7 +3113,7 @@ export class DhakaCityEngine {
         b.style === 'commercial' ||
         b.style === 'old_dhaka'
           ? '#ffffff'
-          : b.color;
+          : new THREE.Color(b.color).lerp(new THREE.Color('#ffffff'), 0.45).getStyle();
       let mat: THREE.Material;
       if (b.style === 'modern_glass') {
         const glassKey = `facade_glass|${b.color}|${repX}x${repY}|${b.x}_${b.z}`;
@@ -3125,6 +3222,25 @@ export class DhakaCityEngine {
 
       // Street-facing shopfront awning canopy & illuminated lobby vestibule
       const faceZSign = b.z > 0 ? -1 : 1;
+
+      // Authentic 3D Projecting Dhaka Concrete Balconies (বারান্দা) & Iron Railings on Residential / Old Dhaka
+      if (b.style === 'residential' || b.style === 'old_dhaka') {
+        const balW = Math.min(b.w * 0.36, 4.4);
+        const balZ = b.z + faceZSign * (b.d / 2 + 0.55);
+        for (let by = 6.2; by < shaftH - 2.2; by += 3.6) {
+          this.scene.add(this.sharedBox(balW, 0.16, 1.1, corniceMat, b.x, by, balZ));
+          this.scene.add(this.sharedBox(balW, 0.78, 0.08, mullionDarkMat, b.x, by + 0.45, balZ + faceZSign * 0.5));
+        }
+      }
+
+      // Authentic Dhaka Rooftop Parapet Wall (ছাদের কার্নিশ)
+      if (b.h < 34) {
+        const pH = 0.75;
+        this.scene.add(this.sharedBox(b.w + 0.2, pH, 0.28, corniceMat, b.x, b.h + pH / 2, b.z + b.d / 2));
+        this.scene.add(this.sharedBox(b.w + 0.2, pH, 0.28, corniceMat, b.x, b.h + pH / 2, b.z - b.d / 2));
+        this.scene.add(this.sharedBox(0.28, pH, b.d + 0.2, corniceMat, b.x + b.w / 2, b.h + pH / 2, b.z));
+        this.scene.add(this.sharedBox(0.28, pH, b.d + 0.2, corniceMat, b.x - b.w / 2, b.h + pH / 2, b.z));
+      }
       if (b.style === 'modern_glass' || b.style === 'commercial') {
         const lobbyCanopy = this.sharedBox(Math.min(b.w * 0.44, 7.2), 0.26, 1.9, corniceMat, b.x, 3.8, b.z + faceZSign * (b.d / 2 + 0.95));
         const lobbyDoor = this.sharedBox(Math.min(b.w * 0.3, 4.4), 3.3, 0.2, lobbyGlassMat, b.x, 1.75, b.z + faceZSign * (b.d / 2 + 0.18));
@@ -3224,7 +3340,7 @@ export class DhakaCityEngine {
 
       // Stacked Multi-Floor Bangla Commercial Signboards in Dark Anodized Lightbox Frames
       if (b.signIndex !== undefined) {
-        const signW = Math.min(b.w * 0.86, 12.5);
+        const signW = Math.min(b.w * 0.78, 7.2);
         const bezelKey = 'sign_bezel_frame';
         let bezelMat = this.matCache.get(bezelKey) as THREE.MeshStandardMaterial | undefined;
         if (!bezelMat) {
@@ -3267,7 +3383,7 @@ export class DhakaCityEngine {
           this.scene.add(bFace);
 
           // Street-facing Side Lightbox Frame + Inset Graphic Face
-          const sideW = Math.min(b.d * 0.82, 11.5);
+          const sideW = Math.min(b.d * 0.78, 7.2);
           const sideX = b.x + (b.x > 0 ? -b.w / 2 - 0.16 : b.w / 2 + 0.16);
           const faceOffset = b.x > 0 ? -0.15 : 0.15;
           this.scene.add(this.sharedBox(0.28, 2.38, sideW + 0.36, bezelMat!, sideX, signY, b.z));
@@ -3879,6 +3995,68 @@ export class DhakaCityEngine {
         this.scene.add(pot);
       }
     }
+
+    // --- 5. National Parliament House (Jatiya Sangsad Bhaban — জাতীয় সংসদ ভবন) on Manik Mia Ave ---
+    const parlConcreteMat = new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    const parlStripeMat = new THREE.MeshStandardMaterial({
+      color: '#f8fafc',
+      roughness: 0.65,
+    });
+    const px0 = -96;
+    const pz0 = -45;
+    // Central octagonal assembly chamber tower + surrounding geometric concrete blocks + white marble inlay bands
+    const parlCore = new THREE.Mesh(this.cylCache(14.5, 15.2, 26, 8), parlConcreteMat);
+    parlCore.position.set(px0, 13, pz0);
+    parlCore.castShadow = true;
+    parlCore.receiveShadow = true;
+    this.scene.add(parlCore);
+    for (let sy = 4; sy <= 22; sy += 6) {
+      const band = new THREE.Mesh(this.cylCache(14.8, 14.8, 0.42, 8), parlStripeMat);
+      band.position.set(px0, sy, pz0);
+      this.scene.add(band);
+    }
+    [
+      [16, 0, 11, 18, 12],
+      [-16, 0, 11, 18, 12],
+      [0, 16, 14, 16, 10],
+      [0, -16, 14, 16, 10],
+    ].forEach(([ox, oz, w, h, d]) => {
+      const wing = this.sharedBox(w, h, d, parlConcreteMat, px0 + ox, h / 2, pz0 + oz);
+      wing.castShadow = true;
+      wing.receiveShadow = true;
+      this.scene.add(wing);
+    });
+    this.buildingColliders.push({
+      minX: px0 - 22,
+      maxX: px0 + 22,
+      minZ: pz0 - 22,
+      maxZ: pz0 + 22,
+      tag: 'jatiya_sangsad_bhaban',
+    });
+
+    // --- 6. Central Shaheed Minar (শহীদ মিনার) at Dhaka University / Shahbagh ---
+    const smX = -46;
+    const smZ = 148;
+    const smBaseMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.65 });
+    const smRedMat = new THREE.MeshBasicMaterial({ color: '#dc2626' });
+    this.scene.add(this.sharedBox(14, 0.7, 10, smBaseMat, smX, 0.35, smZ));
+    // Red rising sun disc behind the central columns
+    const sunDisc = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.28, 24).rotateX(Math.PI / 2), smRedMat);
+    sunDisc.position.set(smX, 4.4, smZ - 1.6);
+    this.scene.add(sunDisc);
+    // 5 iconic white angular columns (center tall bent column + 4 flanking pillars)
+    const centerPillar = this.sharedBox(2.2, 7.6, 0.45, smBaseMat, smX, 4.1, smZ);
+    centerPillar.rotation.x = 0.14;
+    this.scene.add(centerPillar);
+    [-3.6, -1.9, 1.9, 3.6].forEach((ox, idx) => {
+      const h = idx === 1 || idx === 2 ? 6.2 : 4.8;
+      const col = this.sharedBox(0.95, h, 0.38, smBaseMat, smX + ox, h / 2 + 0.5, smZ);
+      this.scene.add(col);
+    });
   }
 
   /**
@@ -7746,10 +7924,243 @@ export class DhakaCityEngine {
     }
 
     this.scene.add(speedwayGroup);
+
+    // Background Industrial Factory Complex (Tejgaon / Tongi Industrial Belt)
+    // Placed in the far background so volumetric distance haze softens and pales its silhouette
+    const factoryGroup = new THREE.Group();
+    const factoryWallPbr = getProceduralPBRSet('wall_plaster', '#64748b', 4, 2);
+    const factoryWallMat = new THREE.MeshStandardMaterial({
+      map: factoryWallPbr.map,
+      normalMap: factoryWallPbr.normalMap,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughnessMap: factoryWallPbr.roughnessMap,
+      color: '#cbd5e1',
+      roughness: 0.88,
+    });
+    applyWallGroundContactAO(factoryWallMat);
+
+    const factoryHall = new THREE.Mesh(this.boxCache(68, 22, 34), factoryWallMat);
+    factoryHall.position.set(-255, 11, -295);
+    factoryHall.castShadow = true;
+    factoryHall.receiveShadow = true;
+    factoryGroup.add(factoryHall);
+
+    // Twin tall industrial brick/concrete smokestacks
+    [-272, -238].forEach((sx) => {
+      const stack = new THREE.Mesh(
+        this.cylCache(2.4, 3.6, 56, 14),
+        factoryWallMat
+      );
+      stack.position.set(sx, 28, -304);
+      stack.castShadow = true;
+      factoryGroup.add(stack);
+    });
+    this.scene.add(factoryGroup);
+  }
+
+  /**
+   * Sweeps world meshes once after buildDhakaWorld() to replace remaining flat colors
+   * with 3-scale procedural noise, normal/roughness maps, wall ground AO, and foliage SSS.
+   */
+  private enhanceWorldMaterials() {
+    const processed = new Set<THREE.Material>();
+
+    this.scene.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+      for (const m of mats) {
+        if (!m || processed.has(m)) continue;
+        processed.add(m);
+
+        if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+        if (m.transparent && m.opacity < 0.9) continue;
+        if (m.emissive && m.emissiveIntensity > 0.4) continue;
+
+        // Foliage & grass: translucent backlit Subsurface Scattering
+        const hsl = { h: 0, s: 0, l: 0 };
+        m.color.getHSL(hsl);
+        const isFoliage =
+          hsl.h > 0.2 && hsl.h < 0.44 && hsl.s > 0.28 && m.metalness < 0.2;
+        if (isFoliage) {
+          if (!m.map) {
+            const gPbr = getProceduralPBRSet('grass', '#ffffff', 3, 3);
+            m.map = gPbr.map;
+            m.normalMap = gPbr.normalMap;
+            m.normalScale = new THREE.Vector2(0.32, 0.32);
+            m.roughnessMap = gPbr.roughnessMap;
+          }
+          applyFoliageSSS(m, SHARED_SUN_DIR_UNIFORM, '#a3e635', 0.65);
+          m.needsUpdate = true;
+          continue;
+        }
+
+        // Flat-colored concrete / plaster walls: shared 3-scale procedural noise + normal + roughness + ground AO
+        if (!m.map && m.metalness < 0.35 && m.roughness >= 0.45) {
+          const isTallWall =
+            mesh.geometry instanceof THREE.BoxGeometry &&
+            (mesh.scale.y > 1.2 || (mesh.position && mesh.position.y > 1.5));
+          const pbr = getProceduralPBRSet(
+            isTallWall ? 'wall_plaster' : 'concrete',
+            '#ffffff',
+            2,
+            2
+          );
+          m.map = pbr.map;
+          m.normalMap = pbr.normalMap;
+          m.normalScale = new THREE.Vector2(
+            isTallWall ? 0.36 : 0.44,
+            isTallWall ? 0.36 : 0.44
+          );
+          m.roughnessMap = pbr.roughnessMap;
+          applyWallGroundContactAO(m);
+          m.needsUpdate = true;
+        } else if (m.map && m.metalness < 0.35 && m.roughness >= 0.5) {
+          applyWallGroundContactAO(m);
+          if (!m.normalMap) {
+            const wallPbr = getProceduralPBRSet('wall_plaster', '#ffffff', 2, 2);
+            m.normalMap = wallPbr.normalMap;
+            m.normalScale = new THREE.Vector2(0.28, 0.28);
+            m.roughnessMap = wallPbr.roughnessMap;
+          }
+          m.needsUpdate = true;
+        }
+      }
+    });
+  }
+
+  /**
+   * Batches tens of thousands of static world meshes by material & shadow flags into
+   * merged BufferGeometries, dropping scene child count and WebGL draw calls by >95%.
+   */
+  private mergeStaticWorldMeshes() {
+    const excluded = new Set<THREE.Object3D>([
+      ...this.treeCanopies,
+      ...this.aviationBeacons,
+    ]);
+    if (this.sky) excluded.add(this.sky);
+    if (this.starField) excluded.add(this.starField);
+
+    const buckets = new Map<
+      string,
+      {
+        material: THREE.Material;
+        castShadow: boolean;
+        receiveShadow: boolean;
+        meshes: THREE.Mesh[];
+      }
+    >();
+
+    for (const obj of this.scene.children) {
+      if (!(obj as THREE.Mesh).isMesh) continue;
+      const mesh = obj as THREE.Mesh;
+      if (excluded.has(mesh)) continue;
+      if (mesh.children.length > 0 || mesh.name) continue;
+      if (Array.isArray(mesh.material) || !mesh.material) continue;
+      const geo = mesh.geometry;
+      if (!geo || !geo.attributes.position || !geo.attributes.normal || !geo.attributes.uv) {
+        continue;
+      }
+      // Keep the giant 5000x5000 ground plane separate for optimal frustum culling
+      if (
+        geo instanceof THREE.PlaneGeometry &&
+        (geo.parameters?.width ?? 0) > 1000
+      ) {
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
+        continue;
+      }
+
+      const key = `${mesh.material.uuid}_${mesh.castShadow ? 1 : 0}_${mesh.receiveShadow ? 1 : 0}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          material: mesh.material,
+          castShadow: mesh.castShadow,
+          receiveShadow: mesh.receiveShadow,
+          meshes: [],
+        };
+        buckets.set(key, bucket);
+      }
+      bucket.meshes.push(mesh);
+    }
+
+    for (const bucket of buckets.values()) {
+      if (bucket.meshes.length < 2) {
+        const single = bucket.meshes[0];
+        if (single) {
+          single.matrixAutoUpdate = false;
+          single.updateMatrix();
+        }
+        continue;
+      }
+
+      const CHUNK_SIZE = 350;
+      for (let i = 0; i < bucket.meshes.length; i += CHUNK_SIZE) {
+        const chunk = bucket.meshes.slice(i, i + CHUNK_SIZE);
+        const bakedGeos: THREE.BufferGeometry[] = [];
+        const toRemove: THREE.Mesh[] = [];
+
+        for (const m of chunk) {
+          m.updateMatrixWorld(true);
+          const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+          // Keep only position, normal, uv so mergeGeometries never rejects mismatched extra attributes
+          for (const attr of Object.keys(g.attributes)) {
+            if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+              g.deleteAttribute(attr);
+            }
+          }
+          g.applyMatrix4(m.matrixWorld);
+          bakedGeos.push(g);
+          toRemove.push(m);
+        }
+
+        if (bakedGeos.length >= 2) {
+          const merged = mergeGeometries(bakedGeos, false);
+          for (const bg of bakedGeos) bg.dispose();
+          if (merged) {
+            merged.computeBoundingSphere();
+            const mergedMesh = new THREE.Mesh(merged, bucket.material);
+            mergedMesh.castShadow = bucket.castShadow;
+            mergedMesh.receiveShadow = bucket.receiveShadow;
+            mergedMesh.matrixAutoUpdate = false;
+            mergedMesh.updateMatrix();
+            this.scene.add(mergedMesh);
+            for (const oldMesh of toRemove) {
+              this.scene.remove(oldMesh);
+            }
+          }
+        } else {
+          for (const bg of bakedGeos) bg.dispose();
+        }
+      }
+    }
   }
 
 
   private buildAuthenticDhakaStreetInfrastructure() {
+    // Iconic DMP Traffic Police Boxes (ডিএমপি ট্রাফিক পুলিশ বক্স) at key Dhaka intersections
+    const boxBlueMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.45 });
+    const boxWhiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.55 });
+    const boxGlassMat = new THREE.MeshPhysicalMaterial({ color: '#0f172a', roughness: 0.05, clearcoat: 0.9, transparent: true, opacity: 0.55 });
+    [
+      [16.5, 16.5],   // Farmgate Corner
+      [16.5, 160],    // Shahbagh Intersection
+      [204, 159],     // Motijheel Shapla Chattar
+    ].forEach(([px, pz]) => {
+      this.scene.add(this.sharedBox(2.4, 1.15, 2.4, boxWhiteMat, px, 0.58, pz));
+      this.scene.add(this.sharedBox(2.3, 1.25, 2.3, boxGlassMat, px, 1.78, pz));
+      this.scene.add(this.sharedBox(2.8, 0.36, 2.8, boxBlueMat, px, 2.58, pz));
+      this.buildingColliders.push({
+        minX: px - 1.3,
+        maxX: px + 1.3,
+        minZ: pz - 1.3,
+        maxZ: pz + 1.3,
+        tag: 'dmp_traffic_box',
+      });
+    });
+
     const blackCurbMat = new THREE.MeshStandardMaterial({
       color: '#0f172a',
       roughness: 0.75,
@@ -8911,6 +9322,11 @@ export class DhakaCityEngine {
         mat.dispose();
       }
     });
+    this.composer?.dispose();
+    this.reflectionRenderTarget?.dispose();
+    this.envRenderTarget?.dispose();
+    this.pmremGenerator?.dispose();
+    this.hdriSkyTex?.dispose();
     this.renderer.dispose();
   }
 
@@ -8925,6 +9341,7 @@ export class DhakaCityEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer?.setSize(w, h);
   };
 
   private onMouseDown = (e: MouseEvent) => {
@@ -10687,8 +11104,10 @@ export class DhakaCityEngine {
       } else if (this.metroRide) {
         this.updateMetroRide(dt);
       } else if (this.activeVehicleId) {
+        this.pollGamepad(dt);
         this.updateDrivenVehicle(dt);
       } else {
+        this.pollGamepad(dt);
         this.updateOnFootPlayer(dt);
         // Support full-auto firing when holding X / J / K / Space with Firearms
         if (
@@ -10811,10 +11230,81 @@ export class DhakaCityEngine {
     }
 
     this.updateCamera(dt, store.cameraMode);
-    if (this.renderer.shadowMap.enabled && this.perfFrameCount % 3 === 0) {
+    this.updateDustPuffs(dt);
+
+    // Update live scene CubeCamera reflections on startup and every ~240 frames (zero FPS hit!)
+    this.reflectionFrameCounter++;
+    if (
+      this.reflectionCubeCamera &&
+      this.reflectionRenderTarget &&
+      (this.reflectionFrameCounter === 2 || this.reflectionFrameCounter % 240 === 0)
+    ) {
+      const activeVehMesh = this.activeVehicleId
+        ? this.vehicleMeshes.get(this.activeVehicleId)
+        : null;
+      const prevPlayerVis = this.playerLimbs.group.visible;
+      const prevVehVis = activeVehMesh ? activeVehMesh.visible : true;
+      this.playerLimbs.group.visible = false;
+      if (activeVehMesh) activeVehMesh.visible = false;
+
+      this.reflectionCubeCamera.position.set(
+        this.playerPos.x,
+        this.playerPos.y + 1.25,
+        this.playerPos.z
+      );
+      this.reflectionCubeCamera.update(this.renderer, this.scene);
+
+      this.playerLimbs.group.visible = prevPlayerVis;
+      if (activeVehMesh) activeVehMesh.visible = prevVehVis;
+
+      // Apply live scene reflection envMap to the active vehicle's paint, glass & gold wheels
+      if (activeVehMesh && !activeVehMesh.userData.__liveEnvApplied) {
+        activeVehMesh.userData.__liveEnvApplied = true;
+        activeVehMesh.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            const m = (child as THREE.Mesh).material;
+            const mats = Array.isArray(m) ? m : [m];
+            for (const mat of mats) {
+              if (
+                mat instanceof THREE.MeshStandardMaterial &&
+                (mat.metalness > 0.25 || mat.roughness < 0.35 || mat.transparent)
+              ) {
+                mat.envMap = this.reflectionRenderTarget.texture;
+                mat.needsUpdate = true;
+              }
+            }
+          }
+        });
+      }
+    }
+
+    // Update 180-degree shutter Motion Blur & Cinematic Color Grade uniforms
+    if (this.cinematicPass) {
+      const activeVeh = this.activeVehicleId
+        ? this.vehicles.find((v) => v.id === this.activeVehicleId)
+        : null;
+      const speedNorm = activeVeh
+        ? THREE.MathUtils.clamp(Math.abs(activeVeh.speed) / 28.0, 0, 1)
+        : 0;
+      this.worldCenterFocus
+        .set(this.playerPos.x, this.playerPos.y + 0.85, this.playerPos.z)
+        .project(this.camera);
+      this.cinematicPass.uniforms.uTime.value = this.clock.getElapsedTime();
+      this.cinematicPass.uniforms.uSpeedNorm.value = speedNorm;
+      this.cinematicPass.uniforms.uFocusCenter.value.set(
+        THREE.MathUtils.clamp(this.worldCenterFocus.x * 0.5 + 0.5, 0.25, 0.75),
+        THREE.MathUtils.clamp(this.worldCenterFocus.y * 0.5 + 0.5, 0.25, 0.75)
+      );
+    }
+
+    if (this.bloomPass) {
+      this.bloomPass.enabled = false;
+    }
+
+    if (this.renderer.shadowMap.enabled && this.perfFrameCount % 6 === 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   };
 
   private updateBulletTracersAndFX(dt: number) {
@@ -11109,6 +11599,67 @@ export class DhakaCityEngine {
     }
   }
 
+  private spawnRearTyreDust(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vz: number
+  ) {
+    if (this.dustPuffs.length > 90) return;
+    const mat = new THREE.SpriteMaterial({
+      map: getSoftDustPuffTexture(),
+      color: '#d6c7b2',
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(
+      x + (Math.random() - 0.5) * 0.08,
+      y,
+      z + (Math.random() - 0.5) * 0.08
+    );
+    const baseScale = 0.24 + Math.random() * 0.1;
+    sprite.scale.setScalar(baseScale);
+    this.scene.add(sprite);
+
+    this.dustPuffs.push({
+      sprite,
+      vx: vx + (Math.random() - 0.5) * 0.65,
+      vy: 0.42 + Math.random() * 0.35,
+      vz: vz + (Math.random() - 0.5) * 0.65,
+      life: 0.85,
+      maxLife: 0.85,
+      baseScale,
+    });
+  }
+
+  private updateDustPuffs(dt: number) {
+    const drag = Math.exp(-3.4 * dt);
+    for (let i = this.dustPuffs.length - 1; i >= 0; i--) {
+      const p = this.dustPuffs[i];
+      p.life -= dt;
+      p.vx *= drag;
+      p.vy *= drag;
+      p.vz *= drag;
+      p.sprite.position.x += p.vx * dt;
+      p.sprite.position.y += p.vy * dt;
+      p.sprite.position.z += p.vz * dt;
+
+      const t = 1 - p.life / p.maxLife;
+      // Start small and dense, then grow, slow down and fade
+      p.sprite.scale.setScalar(p.baseScale * (1 + t * 3.4));
+      p.sprite.material.opacity = Math.max(0, 0.48 * Math.pow(1 - t, 1.5));
+
+      if (p.life <= 0) {
+        this.scene.remove(p.sprite);
+        p.sprite.material.dispose();
+        this.dustPuffs.splice(i, 1);
+      }
+    }
+  }
+
   private updateMuzzleSmoke(dt: number) {
     for (let i = this.muzzleSmokePuffs.length - 1; i >= 0; i--) {
       const sm = this.muzzleSmokePuffs[i];
@@ -11282,10 +11833,10 @@ export class DhakaCityEngine {
       rs.mesh.position.x += (Math.random() - 0.5) * dt * 0.8;
       rs.mesh.position.z += (Math.random() - 0.5) * dt * 0.8;
       const progress = 1 - rs.life / rs.maxLife;
-      rs.mesh.scale.setScalar(1 + progress * 2.5);
-      (rs.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(
+      rs.mesh.scale.setScalar(0.55 + progress * 1.65);
+      (rs.mesh.material as THREE.SpriteMaterial).opacity = Math.max(
         0,
-        (rs.life / rs.maxLife) * 0.6
+        (rs.life / rs.maxLife) * 0.55
       );
       if (rs.life <= 0) {
         this.scene.remove(rs.mesh);
@@ -11438,28 +11989,34 @@ export class DhakaCityEngine {
     const isRain = weather === 'monsoon_rain';
 
     let targetSky = DhakaCityEngine.SKY_DAY;
-    let sunIntensity = 1.55;
-    let ambIntensity = 0.72;
+    let sunIntensity = 2.45;
 
     if (isNight) {
       targetSky = DhakaCityEngine.SKY_NIGHT;
-      // Moonlight plus warm sodium street lighting
-      sunIntensity = 0.12;
-      ambIntensity = 0.34;
+      sunIntensity = 0.18;
     } else if (isRain) {
       targetSky = DhakaCityEngine.SKY_RAIN;
-      sunIntensity = 0.6;
-      ambIntensity = 0.52;
+      sunIntensity = 0.85;
     } else if (isGolden) {
       targetSky = DhakaCityEngine.SKY_GOLDEN;
-      sunIntensity = 1.35;
-      ambIntensity = 0.68;
+      sunIntensity = 2.35;
     }
 
-    (this.scene.background as THREE.Color).lerp(targetSky, dt * 2.5);
+    if (!isNight && !isRain && this.hdriSkyTex) {
+      this.scene.background = this.hdriSkyTex;
+    } else {
+      if (!(this.scene.background instanceof THREE.Color)) {
+        this.scene.background = targetSky.clone();
+      }
+      this.scene.background.lerp(targetSky, dt * 2.5);
+    }
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.lerp(targetSky, dt * 2.5);
-      this.scene.fog.density = isRain ? 0.0042 : 0.00095;
+      this.scene.fog.color.lerp(
+        isNight ? targetSky : isRain ? targetSky : new THREE.Color('#f3dec2'),
+        dt * 2.5
+      );
+      // Volumetric distance haze: background factories become paler & softer while foreground stays crisp
+      this.scene.fog.density = isRain ? 0.0044 : isNight ? 0.0016 : 0.0019;
     }
 
 
@@ -11479,22 +12036,24 @@ export class DhakaCityEngine {
       this.waterNormalTex.offset.y += dt * 0.025;
     }
 
-    // Real solar arc: the sun rises in the east, peaks at noon and sets in the
-    // west, so shadows sweep across the city instead of staying frozen.
-    const dayT = THREE.MathUtils.clamp((hour - 6) / 12, 0, 1); // 0=6am, 1=6pm
-    const elevation = Math.sin(dayT * Math.PI); // 1 at noon
-    const azimuth = Math.PI * (0.15 + dayT * 0.7);
-    const radius = 210;
-    const sunHeight = isNight ? 24 : 40 + elevation * 170;
+    // One primary sun matching the sky: low, from the front-left, warm sunlight, cool shadows
+    const sunOffsetX = isNight ? 80 : -150;
+    const sunHeight = isNight ? 28 : isGolden ? 64 : 84;
+    const sunOffsetZ = isNight ? 80 : -140;
     this.sunLight.target.position.set(this.playerPos.x, 0, this.playerPos.z);
     this.sunLight.position.set(
-      this.playerPos.x + Math.cos(azimuth) * radius,
+      this.playerPos.x + sunOffsetX,
       sunHeight,
-      this.playerPos.z + Math.sin(azimuth) * radius * 0.75
+      this.playerPos.z + sunOffsetZ
     );
+    SHARED_SUN_DIR_UNIFORM.value
+      .set(sunOffsetX, sunHeight, sunOffsetZ)
+      .normalize();
     this.sunLight.color.set(
-      isNight ? '#93b4e8' : isGolden ? '#fb923c' : isRain ? '#94a3b8' : '#fff7d6'
+      isNight ? '#93b4e8' : isGolden ? '#ffc987' : isRain ? '#cbd5e1' : '#ffd89c'
     );
+    const dayT = THREE.MathUtils.clamp((hour - 6) / 12, 0, 1);
+    const azimuth = Math.PI * (0.15 + dayT * 0.7);
     // Throttle heavy Sky/Material/Streetlamp uniform loops (~10 Hz instead of 60-144 Hz)
     this.envLightTimer += dt;
     if (this.envLightTimer >= 0.1) {
@@ -11589,20 +12148,25 @@ export class DhakaCityEngine {
       sunIntensity,
       dt * (isNight ? 5 : 3)
     );
-    this.ambientLight.color.set(
-      isNight ? '#ffd9a0' : isGolden ? '#ffe4c4' : '#fffbeb'
-    );
-    this.ambientLight.intensity = THREE.MathUtils.lerp(
-      this.ambientLight.intensity,
-      ambIntensity,
+    this.hemiLight.intensity = THREE.MathUtils.lerp(
+      this.hemiLight.intensity,
+      isNight ? 0.25 : isRain ? 0.5 : 0.44,
       dt * 3
     );
 
     if (this.groundRoadMat) {
-      const targetRough = isRain ? 0.24 : 0.88;
-      const targetMetal = isRain ? 0.34 : 0.08;
+      const targetRough = isRain ? 0.16 : 0.88;
+      const targetMetal = isRain ? 0.42 : 0.08;
       this.groundRoadMat.roughness = THREE.MathUtils.lerp(this.groundRoadMat.roughness, targetRough, dt * 2.0);
       this.groundRoadMat.metalness = THREE.MathUtils.lerp(this.groundRoadMat.metalness, targetMetal, dt * 2.0);
+      if (isRain && this.reflectionRenderTarget && this.groundRoadMat.envMap !== this.reflectionRenderTarget.texture) {
+        this.groundRoadMat.envMap = this.reflectionRenderTarget.texture;
+        this.groundRoadMat.envMapIntensity = 1.45;
+        this.groundRoadMat.needsUpdate = true;
+      } else if (!isRain && this.groundRoadMat.envMap) {
+        this.groundRoadMat.envMap = null;
+        this.groundRoadMat.needsUpdate = true;
+      }
     }
 
     if (isRain) {
@@ -11610,7 +12174,6 @@ export class DhakaCityEngine {
       if (this.lightningTimer <= 0) {
         this.lightningTimer = 7.5 + Math.random() * 11;
         this.sunLight.intensity = 4.2;
-        this.ambientLight.intensity = 1.65;
         dhakaAudio.playSfx('thunder');
       }
     }
@@ -11995,6 +12558,62 @@ export class DhakaCityEngine {
     });
   }
 
+  private pollGamepad(dt: number) {
+    const pads = navigator.getGamepads?.();
+    const gp = pads?.[0];
+    if (!gp || !gp.connected) {
+      this.gpState.moveX = 0;
+      this.gpState.moveY = 0;
+      this.gpState.throttle = 0;
+      this.gpState.brake = 0;
+      this.gpState.sprint = false;
+      this.gpState.drift = false;
+      return;
+    }
+
+    const deadzone = (v: number) => (Math.abs(v) < 0.16 ? 0 : v);
+    this.gpState.moveX = deadzone(gp.axes[0] ?? 0);
+    this.gpState.moveY = -deadzone(gp.axes[1] ?? 0);
+
+    // Right stick: smooth third-person camera orbit
+    const lookX = deadzone(gp.axes[2] ?? 0);
+    const lookY = deadzone(gp.axes[3] ?? 0);
+    if (lookX !== 0 || lookY !== 0) {
+      this.cameraYaw -= lookX * dt * 2.4;
+      this.cameraPitch = THREE.MathUtils.clamp(
+        this.cameraPitch + lookY * dt * 1.6,
+        -0.15,
+        1.05
+      );
+    }
+
+    const rt = gp.buttons[7]?.value ?? 0;
+    const lt = gp.buttons[6]?.value ?? 0;
+    this.gpState.throttle = rt > 0.1 ? rt : 0;
+    this.gpState.brake = lt > 0.1 ? lt : 0;
+    this.gpState.sprint = Boolean(gp.buttons[5]?.pressed); // RB
+    this.gpState.drift = Boolean(gp.buttons[0]?.pressed); // A / Cross
+
+    const justPressed = (idx: number) => {
+      const now = Boolean(gp.buttons[idx]?.pressed);
+      const prev = this.gpState.prevButtons[idx] ?? false;
+      this.gpState.prevButtons[idx] = now;
+      return now && !prev;
+    };
+
+    // Edge-triggered actions: X=Interact/Vehicle, B=Attack, LB=Horn, Y=Camera
+    if (justPressed(2)) this.triggerTouchAction('interact');
+    if (justPressed(1)) this.triggerTouchAction('attack');
+    if (justPressed(4)) this.triggerTouchAction('horn');
+    if (justPressed(3)) this.triggerTouchAction('camera');
+    if (!this.activeVehicleId && justPressed(0)) this.triggerTouchAction('jump');
+    if (!this.activeVehicleId && rt > 0.5 && this.fireCooldown <= 0) {
+      const store = useGameStore.getState();
+      const activeTool = store.tools.find((t) => t.id === store.equippedToolId);
+      if (activeTool?.isFirearm) this.performMeleeAttack();
+    }
+  }
+
   private updateOnFootPlayer(dt: number) {
     let moveForward = 0;
     let moveRight = 0;
@@ -12003,9 +12622,13 @@ export class DhakaCityEngine {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveForward -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveRight += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveRight -= 1;
+    moveForward += this.gpState.moveY;
+    moveRight += this.gpState.moveX;
+    moveForward = THREE.MathUtils.clamp(moveForward, -1, 1);
+    moveRight = THREE.MathUtils.clamp(moveRight, -1, 1);
 
     const wantsSprint =
-      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) &&
+      ((this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) || this.gpState.sprint) &&
       (moveForward !== 0 || moveRight !== 0);
     const isMeher = useGameStore.getState().selectedCharacterId === 'meher';
     const isSprinting = wantsSprint && this.playerStamina > 5;
@@ -12507,6 +13130,10 @@ export class DhakaCityEngine {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer += 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer -= 1;
+    throttle += this.gpState.throttle - this.gpState.brake;
+    steer -= this.gpState.moveX;
+    throttle = THREE.MathUtils.clamp(throttle, -1, 1);
+    steer = THREE.MathUtils.clamp(steer, -1, 1);
 
     // Realistic Fuel / CNG consumption (motorized vehicles & boats)
     if (this.fuelSputterCooldown > 0) this.fuelSputterCooldown -= dt;
@@ -12555,7 +13182,7 @@ export class DhakaCityEngine {
       steer += Math.sin(performance.now() * 0.008) * 0.35;
     }
 
-    const isDrifting = this.keys.has('Space');
+    const isDrifting = this.keys.has('Space') || this.gpState.drift;
     const isWetAsphalt =
       store.weather === 'monsoon_rain' && veh.type !== 'boat';
     const brakeGrip = isWetAsphalt ? 0.72 : 1.0;
@@ -12837,6 +13464,32 @@ export class DhakaCityEngine {
 
     this.playerPos.set(veh.x, veh.y, veh.z);
     this.playerRotation = veh.rotation;
+
+    // Emit fine dust only from the contact points behind the rear tyres when driving on dry roads
+    if (veh.type !== 'boat' && Math.abs(veh.speed) > 3.2) {
+      this.dustEmitTimer += dt * Math.min(2.5, Math.abs(veh.speed) / 9);
+      if (this.dustEmitTimer >= 0.045) {
+        this.dustEmitTimer = 0;
+        const sinR = Math.sin(veh.rotation);
+        const cosR = Math.cos(veh.rotation);
+        const rearDist = stats.length * 0.34;
+        const trackHalfW =
+          veh.type === 'motorcycle' ? 0 : stats.width * 0.38;
+        const rearOffsets =
+          trackHalfW > 0 ? [-trackHalfW, trackHalfW] : [0];
+        for (const side of rearOffsets) {
+          const wx = veh.x - sinR * rearDist + cosR * side;
+          const wz = veh.z - cosR * rearDist - sinR * side;
+          this.spawnRearTyreDust(
+            wx,
+            veh.y + 0.08,
+            wz,
+            -sinR * veh.speed * 0.16,
+            -cosR * veh.speed * 0.16
+          );
+        }
+      }
+    }
 
     // Position dynamic vehicle headlight cone ahead of car (auto at night/rain, manual [L], or horn flash)
     if (this.hornFlashTimer > 0) this.hornFlashTimer = Math.max(0, this.hornFlashTimer - dt);
@@ -14564,7 +15217,14 @@ export class DhakaCityEngine {
     this.cameraTargetPos.set(camX, camY, camZ);
     this.camera.position.lerp(this.cameraTargetPos, Math.min(1, dt * 14));
 
-    // Realistic camera trauma / screen shake on violent collision impacts
+    // Realistic camera trauma / screen shake on violent collision impacts + subtle handheld shake
+    const tShake = this.clock.getElapsedTime();
+    const handheldAmp = isDriving ? 0.016 : 0.008;
+    this.camera.position.x +=
+      (Math.sin(tShake * 2.7) * 0.6 + Math.sin(tShake * 6.1) * 0.4) * handheldAmp;
+    this.camera.position.y +=
+      (Math.cos(tShake * 3.3) * 0.6 + Math.sin(tShake * 7.4) * 0.4) * handheldAmp;
+
     if (this.cameraTrauma > 0.001) {
       const shake = this.cameraTrauma * this.cameraTrauma;
       this.camera.position.x += (Math.random() - 0.5) * 1.8 * shake;

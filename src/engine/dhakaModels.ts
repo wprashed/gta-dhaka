@@ -4,6 +4,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { NPCRole, ToolWeaponId, VehicleType } from '../types/game';
 import {
+  BANGLA_FONT,
   createBanglaNumberPlateTexture,
   createBanglaSignTexture,
   createBrtcSideDecalTexture,
@@ -11,10 +12,18 @@ import {
   createLungiPatternTexture,
   createNeonSignTexture,
   createRickshawArtTexture,
+  fitTextToWidth,
   loadRealTexture,
+  SANS_FONT,
 } from './dhakaTextures';
 import { resolveAssetUrl } from '../utils/assets';
 import { useGameStore } from '../store/useGameStore';
+import {
+  applySkinSSS,
+  getProceduralPBRSet,
+  getVehicleContactAOTexture,
+  SHARED_SUN_DIR_UNIFORM,
+} from './dhakaRealism';
 
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath(resolveAssetUrl('/draco/'));
@@ -174,9 +183,18 @@ function createCngScooterWheel(x: number, y: number, z: number): THREE.Group {
   wGroup.position.set(x, y, z);
   wGroup.name = 'wheel';
 
+  const tyrePbr = getProceduralPBRSet('tyre_rubber', '#0f172a', 2, 2);
   const tire = new THREE.Mesh(
     new THREE.TorusGeometry(0.24, 0.085, 14, 24).rotateY(Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.88 })
+    new THREE.MeshStandardMaterial({
+      color: '#111827',
+      map: tyrePbr.map,
+      normalMap: tyrePbr.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: tyrePbr.roughnessMap,
+      roughness: 0.9,
+      metalness: 0.02,
+    })
   );
   tire.castShadow = true;
   wGroup.add(tire);
@@ -202,6 +220,43 @@ function createCngScooterWheel(x: number, y: number, z: number): THREE.Group {
   wGroup.add(hubCap);
 
   return wGroup;
+}
+
+/**
+ * Applies unified AAA PBR polish (clearcoat paint roughnessMap, reflective glass,
+ * and polished metal/gold envMapIntensity) to any sculpted vehicle group.
+ */
+function polishVehiclePBR(group: THREE.Group) {
+  const carPbr = getProceduralPBRSet('car_paint', '#ffffff', 3, 3);
+  const goldPbr = getProceduralPBRSet('gold_metal', '#eab308', 2, 2);
+
+  group.traverse((child) => {
+    if (!(child as THREE.Mesh).isMesh) return;
+    const mesh = child as THREE.Mesh;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+
+    for (const m of mats) {
+      if (!m) continue;
+      if (m instanceof THREE.MeshPhysicalMaterial) {
+        if (m.transparent && m.opacity < 0.85) {
+          m.roughness = Math.min(m.roughness, 0.03);
+          m.clearcoat = 1.0;
+          m.clearcoatRoughness = 0.02;
+          m.envMapIntensity = Math.max(m.envMapIntensity ?? 1.0, 2.0);
+        } else if ((m.clearcoat ?? 0) > 0.3) {
+          m.roughnessMap = m.roughnessMap || carPbr.roughnessMap;
+          m.clearcoat = 1.0;
+          m.clearcoatRoughness = Math.min(m.clearcoatRoughness ?? 0.05, 0.05);
+          m.envMapIntensity = Math.max(m.envMapIntensity ?? 1.0, 1.75);
+        }
+      } else if (m instanceof THREE.MeshStandardMaterial) {
+        if (m.metalness >= 0.75 && m.roughness <= 0.3) {
+          m.roughnessMap = m.roughnessMap || goldPbr.roughnessMap;
+          m.envMapIntensity = Math.max(m.envMapIntensity ?? 1.0, 1.9);
+        }
+      }
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -286,15 +341,15 @@ function createPaintFlakeTexture(): THREE.Texture {
 
 /** Factory so every car gets its own lacquer (tint varies per vehicle). */
 function makeCarPaint(color: THREE.Color, metallic = true): THREE.MeshPhysicalMaterial {
-  const flake = createPaintFlakeTexture();
+  const carPbr = getProceduralPBRSet('car_paint', '#ffffff', 3, 3);
   return new THREE.MeshPhysicalMaterial({
     color,
-    metalness: metallic ? 0.72 : 0.25,
-    roughness: metallic ? 0.16 : 0.28,
-    roughnessMap: flake,
+    metalness: metallic ? 0.68 : 0.25,
+    roughness: metallic ? 0.14 : 0.24,
+    roughnessMap: carPbr.roughnessMap,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
-    envMapIntensity: 1.35,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.75,
     iridescence: metallic ? 0.12 : 0,
     iridescenceIOR: 1.4,
   });
@@ -493,33 +548,70 @@ export function createVehicleMesh(
       ? 3.1
       : 2.4;
   const shadowMat = new THREE.MeshBasicMaterial({
-    map: getVehicleShadowTexture(),
+    map: getVehicleContactAOTexture(),
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.92,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
   });
   const shadowPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(sWidth, sLength),
     shadowMat
   );
   shadowPlane.rotation.x = -Math.PI / 2;
-  shadowPlane.position.y = 0.084;
+  shadowPlane.position.y = 0.024;
   shadowPlane.name = 'contact_shadow';
   group.add(shadowPlane);
 
   const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.26, 20);
   wheelGeo.rotateZ(Math.PI / 2);
+  const tyrePbr = getProceduralPBRSet('tyre_rubber', '#0f172a', 2, 2);
   const tireMat = new THREE.MeshStandardMaterial({
-    color: '#0f172a',
-    roughness: 0.85,
+    color: '#111827',
+    map: tyrePbr.map,
+    normalMap: tyrePbr.normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: tyrePbr.roughnessMap,
+    roughness: 0.9,
+    metalness: 0.02,
   });
+  const goldPbr = getProceduralPBRSet('gold_metal', '#eab308', 2, 2);
+  const useGoldAlloy = type === 'car' && seed % 2 === 0;
   const alloyMat = new THREE.MeshStandardMaterial({
-    color: '#e2e8f0',
-    metalness: 0.85,
-    roughness: 0.2,
+    color: useGoldAlloy ? '#facc15' : '#e2e8f0',
+    map: useGoldAlloy ? goldPbr.map : null,
+    roughnessMap: goldPbr.roughnessMap,
+    metalness: 0.96,
+    roughness: 0.14,
+    envMapIntensity: 1.9,
+  });
+
+  const archLinerGeo = new THREE.CylinderGeometry(
+    0.43,
+    0.43,
+    0.34,
+    14,
+    1,
+    true,
+    0,
+    Math.PI
+  );
+  archLinerGeo.rotateZ(Math.PI / 2);
+  const archLinerMat = new THREE.MeshStandardMaterial({
+    color: '#05070a',
+    roughness: 0.96,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
   });
 
   const addWheel = (x: number, y: number, z: number, radiusScale = 1, isSteer = false) => {
+    const archLiner = new THREE.Mesh(archLinerGeo, archLinerMat);
+    archLiner.position.set(x * 0.96, y + 0.04 * radiusScale, z);
+    archLiner.scale.setScalar(radiusScale);
+    archLiner.name = 'wheel_arch_ao';
+    group.add(archLiner);
+
     const wGroup = new THREE.Group();
     wGroup.position.set(x, y, z);
     wGroup.scale.setScalar(radiusScale);
@@ -906,28 +998,49 @@ export function createVehicleMesh(
       });
     }
 
-    // 7. Chrome-Bezel Round Bajaj Headlamp, Amber Turn Indicators, Rear Bumper & Bangla Number Plate
-    const headlightHousing = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.15, 0.17, 0.16, 20).rotateX(Math.PI / 2),
+    // 7. Authentic Bajaj RE Matte Black Front Mask with Twin Round Headlights, RE Crest & CNG Sticker
+    const blackMask = new THREE.Mesh(
+      new THREE.BoxGeometry(1.12, 0.34, 0.14),
+      new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.55, metalness: 0.15 })
+    );
+    blackMask.position.set(0, 0.78, 1.32);
+    group.add(blackMask);
+
+    // Twin left & right round Bajaj RE headlights
+    [-0.38, 0.38].forEach((hx) => {
+      const bezel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.115, 0.125, 0.1, 18).rotateX(Math.PI / 2),
+        cageSteelMat
+      );
+      bezel.position.set(hx, 0.78, 1.36);
+      const lens = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1, 14, 14),
+        new THREE.MeshBasicMaterial({ color: '#fef9c3' })
+      );
+      lens.scale.set(1, 1, 0.42);
+      lens.position.set(hx, 0.78, 1.405);
+      group.add(bezel, lens);
+    });
+
+    // Central silver RE emblem + white hexagonal CNG badge + windshield wiper
+    const reBadge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.14, 0.04),
       cageSteelMat
     );
-    headlightHousing.position.set(0, 0.76, 1.34);
-    group.add(headlightHousing);
-
-    const headlightLens = new THREE.Mesh(
-      new THREE.SphereGeometry(0.135, 16, 16),
-      new THREE.MeshBasicMaterial({ color: '#fef08a' })
+    reBadge.position.set(0, 0.79, 1.39);
+    const cngSticker = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, 0.02, 6).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#ffffff' })
     );
-    headlightLens.scale.set(1, 1, 0.45);
-    headlightLens.position.set(0, 0.76, 1.41);
-    group.add(headlightLens);
+    cngSticker.position.set(0.32, 0.54, 1.36);
+    group.add(reBadge, cngSticker);
 
-    [-0.52, 0.52].forEach((ix) => {
+    [-0.44, 0.44].forEach((ix) => {
       const indPod = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.05, 0.06, 8, 12).rotateZ(Math.PI / 2),
+        new THREE.BoxGeometry(0.22, 0.075, 0.06),
         new THREE.MeshBasicMaterial({ color: '#f59e0b' })
       );
-      indPod.position.set(ix, 0.72, 1.18);
+      indPod.position.set(ix, 0.98, 1.32);
       group.add(indPod);
 
       const tailLamp = new THREE.Mesh(
@@ -957,22 +1070,152 @@ export function createVehicleMesh(
     rearPlate.rotation.y = Math.PI;
     group.add(rearPlate);
 
+    // Chrome side rearview mirrors on CNG windshield pillars
+    [-0.68, 0.68].forEach((mx) => {
+      const mirrorArm = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.03, 0.03),
+        cageSteelMat
+      );
+      mirrorArm.position.set(mx, 1.38, 0.82);
+      const mirrorHead = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.11, 0.05),
+        cageSteelMat
+      );
+      mirrorHead.position.set(mx + (mx > 0 ? 0.06 : -0.06), 1.4, 0.82);
+      group.add(mirrorArm, mirrorHead);
+    });
+
     group.add(createCngScooterWheel(0, 0.32, 1.28));
     group.add(createCngScooterWheel(-0.74, 0.32, -0.86));
     group.add(createCngScooterWheel(0.74, 0.32, -0.86));
 
+    polishVehiclePBR(group);
+    return group;
+  }
+
+  if (type === 'rickshaw' && Math.abs(seed) % 3 === 2) {
+    // CREAM & MAROON ELECTRIC EASYBIKE / AUTO-RICKSHAW (ইজি-বাইক / ব্যাটারি রিকশা)
+    const creamMat = new THREE.MeshPhysicalMaterial({
+      color: '#fefce8',
+      roughness: 0.2,
+      metalness: 0.12,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.06,
+    });
+    const maroonMat = new THREE.MeshPhysicalMaterial({
+      color: '#7f1d1d',
+      roughness: 0.26,
+      metalness: 0.18,
+      clearcoat: 0.85,
+    });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: '#0f172a',
+      transparent: true,
+      opacity: 0.35,
+      roughness: 0.02,
+      clearcoat: 1.0,
+      envMapIntensity: 2.0,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: '#e2e8f0',
+      metalness: 0.9,
+      roughness: 0.14,
+    });
+
+    // 3 Small 10-inch alloy Easybike wheels
+    group.add(createCngScooterWheel(0, 0.3, 1.24));
+    group.add(createCngScooterWheel(-0.68, 0.3, -0.88));
+    group.add(createCngScooterWheel(0.68, 0.3, -0.88));
+
+    // Maroon lower floorboard chassis + cream front nose cowling + front mudguard
+    const floorPan = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 2.35), maroonMat);
+    floorPan.position.set(0, 0.36, 0.02);
+    floorPan.castShadow = true;
+    const frontCowl = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.72, 0.56), creamMat);
+    frontCowl.position.set(0, 0.74, 1.12);
+    frontCowl.castShadow = true;
+    const frontFender = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.32, 0.22, 16, 1, false, -0.2, Math.PI * 0.75).rotateZ(Math.PI / 2),
+      creamMat
+    );
+    frontFender.position.set(0, 0.34, 1.24);
+    group.add(floorPan, frontCowl, frontFender);
+
+    // Wide wrap-around crystal LED headlight bar + wiper
+    const ledHeadlightBar = new THREE.Mesh(
+      new THREE.BoxGeometry(1.06, 0.16, 0.08),
+      new THREE.MeshBasicMaterial({ color: '#fef9c3' })
+    );
+    ledHeadlightBar.position.set(0, 0.92, 1.38);
+    const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.42, 0.02), new THREE.MeshStandardMaterial({ color: '#0f172a' }));
+    wiper.position.set(-0.08, 1.28, 1.26);
+    wiper.rotation.z = -0.35;
+    group.add(ledHeadlightBar, wiper);
+
+    // Panoramic curved windshield + maroon pillars + molded roof canopy + rear window frame
+    const windshield = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.88), glassMat);
+    windshield.position.set(0, 1.48, 1.16);
+    windshield.rotation.x = -0.26;
+    [-0.58, 0.58].forEach((px) => {
+      const fPillar = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.98, 0.1), maroonMat);
+      fPillar.position.set(px, 1.48, 1.14);
+      fPillar.rotation.x = -0.26;
+      const rPillar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.36, 0.12), creamMat);
+      rPillar.position.set(px, 1.22, -1.08);
+      group.add(fPillar, rPillar);
+    });
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.12, 2.28), maroonMat);
+    roof.position.set(0, 1.94, -0.02);
+    roof.castShadow = true;
+    const rearPanel = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.62, 0.14), creamMat);
+    rearPanel.position.set(0, 0.72, -1.06);
+    const rearWinFrame = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.44, 0.08), maroonMat);
+    rearWinFrame.position.set(0, 1.56, -1.1);
+    const rearWinGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.28), glassMat);
+    rearWinGlass.position.set(0, 1.56, -1.145);
+    rearWinGlass.rotation.y = Math.PI;
+    group.add(windshield, roof, rearPanel, rearWinFrame, rearWinGlass);
+
+    // Cream driver pedestal + maroon cushioned driver & rear passenger seats + handlebars
+    const driverBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.44), creamMat);
+    driverBox.position.set(0, 0.62, 0.34);
+    const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 0.42), maroonMat);
+    driverSeat.position.set(0, 0.88, 0.34);
+    const driverBack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.28, 0.1), maroonMat);
+    driverBack.position.set(0, 1.06, 0.16);
+    const rearSeat = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.16, 0.48), maroonMat);
+    rearSeat.position.set(0, 0.76, -0.78);
+    const rearBack = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.44, 0.12), maroonMat);
+    rearBack.position.set(0, 1.06, -0.98);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.56, 8).rotateZ(Math.PI / 2), chromeMat);
+    bar.position.set(0, 1.1, 0.86);
+    group.add(driverBox, driverSeat, driverBack, rearSeat, rearBack, bar);
+
+    polishVehiclePBR(group);
     return group;
   }
 
   if (type === 'rickshaw') {
-    // ULTRA-REALISTIC 3D BANGLADESHI CYCLE RICKSHAW (বাংলাদেশি রিকশা)
-    // Built with real wire-spoked bicycle wheels, bike.gltf frame + curved accordion folding hood + 3D Human Puller
+    // AUTHENTIC BANGLADESHI CYCLE RICKSHAW (বাংলাদেশি রিকশা) matching traditional yellow/teal floral art,
+    // red diamond bicycle frame, teal-blue mudguards, red embroidered seat, and scalloped hood valance.
     const artTex = createRickshawArtTexture(seed);
     const hoodMat = new THREE.MeshStandardMaterial({
       map: artTex,
-      roughness: 0.34,
-      metalness: 0.08,
+      color: '#fde047',
+      roughness: 0.38,
+      metalness: 0.06,
       side: THREE.DoubleSide,
+    });
+    const innerTealMat = new THREE.MeshStandardMaterial({
+      color: '#0f766e',
+      roughness: 0.52,
+      side: THREE.DoubleSide,
+    });
+    const mudguardTealMat = new THREE.MeshPhysicalMaterial({
+      color: '#0284c7',
+      metalness: 0.35,
+      roughness: 0.22,
+      clearcoat: 0.88,
     });
     const chromeMat = new THREE.MeshStandardMaterial({
       color: '#e2e8f0',
@@ -985,17 +1228,16 @@ export function createVehicleMesh(
       roughness: 0.22,
     });
     const bambooMat = new THREE.MeshStandardMaterial({
-      color: '#d97706',
-      roughness: 0.75,
+      color: '#b91c1c',
+      roughness: 0.45,
     });
     const framePaintMat = new THREE.MeshStandardMaterial({
-      color: '#065f46',
-      metalness: 0.5,
-      roughness: 0.3,
+      color: '#b91c1c',
+      metalness: 0.45,
+      roughness: 0.28,
     });
-    const seatColors = ['#be123c', '#047857', '#1d4ed8', '#b45309'];
     const seatMat = new THREE.MeshStandardMaterial({
-      color: seatColors[Math.abs(seed) % seatColors.length],
+      color: '#dc2626',
       roughness: 0.42,
     });
 
@@ -1012,7 +1254,7 @@ export function createVehicleMesh(
     rearWheelR.position.set(0.7, 0.42, -0.78);
     group.add(rearWheelR);
 
-    // Curved painted mudguards over all 3 wheels
+    // Teal-blue curved painted mudguards over all 3 wheels
     [-0.7, 0.7].forEach((wx) => {
       const fender = new THREE.Mesh(
         new THREE.CylinderGeometry(
@@ -1025,7 +1267,7 @@ export function createVehicleMesh(
           -0.2,
           Math.PI + 0.4
         ).rotateZ(Math.PI / 2),
-        hoodMat
+        mudguardTealMat
       );
       fender.position.set(wx, 0.43, -0.78);
       group.add(fender);
@@ -1041,7 +1283,7 @@ export function createVehicleMesh(
         0,
         Math.PI
       ).rotateZ(Math.PI / 2),
-      chromeMat
+      mudguardTealMat
     );
     frontFender.position.set(0, 0.42, 1.12);
     group.add(frontFender);
@@ -1131,13 +1373,23 @@ export function createVehicleMesh(
     handlebar.position.set(0, 1.22, 0.88);
     group.add(handlebar);
 
-    // Brass Dhaka Rickshaw Bell (টুংটাং রিকশার ঘণ্টা)
+    // Brass Dhaka Rickshaw Bell (টুংটাং রিকশার ঘণ্টা) + Round Chrome Headlight
     const bell = new THREE.Mesh(
       new THREE.SphereGeometry(0.042, 12, 12),
       brassMat
     );
     bell.position.set(0.22, 1.25, 0.88);
-    group.add(bell);
+    const rickHeadlight = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.05, 0.09, 14).rotateX(Math.PI / 2),
+      chromeMat
+    );
+    rickHeadlight.position.set(0, 1.04, 1.04);
+    const rickHeadLens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.058, 12),
+      new THREE.MeshBasicMaterial({ color: '#fef9c3' })
+    );
+    rickHeadLens.position.set(0, 1.04, 1.088);
+    group.add(bell, rickHeadlight, rickHeadLens);
 
     // 3. Sculpted Passenger Carriage: Angled Footboard, Quilted Velvet Sofa & Curved Armrests
     const footboard = new THREE.Mesh(
@@ -1194,7 +1446,7 @@ export function createVehicleMesh(
     curvedHood.castShadow = true;
     group.add(curvedHood);
 
-    // Curved Side Hood Cheeks & Bamboo Rib Struts
+    // Teal-and-yellow lattice waist trim + framed side peep windows + diagonal red hood struts
     [-0.61, 0.61].forEach((sx) => {
       const sidePanel = new THREE.Mesh(
         new THREE.CircleGeometry(0.54, 18, 0, Math.PI * 0.88),
@@ -1204,6 +1456,21 @@ export function createVehicleMesh(
       sidePanel.position.set(sx, 1.46, -0.72);
       group.add(sidePanel);
 
+      const waistBand = new THREE.Mesh(
+        new THREE.BoxGeometry(0.03, 0.14, 0.96),
+        innerTealMat
+      );
+      waistBand.position.set(sx * 1.02, 0.82, -0.72);
+      group.add(waistBand);
+
+      const frontStrut = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.015, 0.015, 0.92, 8),
+        bambooMat
+      );
+      frontStrut.position.set(sx * 0.98, 1.42, -0.34);
+      frontStrut.rotation.x = -0.38;
+      group.add(frontStrut);
+
       // Brass Peacock/Heart Medallion on each side of the hood
       const medallion = new THREE.Mesh(
         new THREE.CylinderGeometry(0.14, 0.14, 0.03, 16).rotateZ(Math.PI / 2),
@@ -1212,7 +1479,7 @@ export function createVehicleMesh(
       medallion.position.set(sx * 1.03, 1.48, -0.74);
       group.add(medallion);
 
-      // Diagonal bamboo folding struts
+      // Diagonal red/bamboo folding struts
       [-0.3, 0.1, 0.45].forEach((ang) => {
         const rib = new THREE.Mesh(
           new THREE.CylinderGeometry(0.012, 0.012, 0.85, 6),
@@ -1224,10 +1491,10 @@ export function createVehicleMesh(
       });
     });
 
-    // Gold-fringed front valance (ঝালর) hanging from the top of the rickshaw hood
+    // Red-and-white scalloped valance fringe (ঝালর) hanging from the top of the rickshaw hood
     const valance = new THREE.Mesh(
       new THREE.BoxGeometry(1.26, 0.14, 0.04),
-      brassMat
+      new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.65 })
     );
     valance.position.set(0, 1.86, -0.2);
     group.add(valance);
@@ -1518,6 +1785,37 @@ export function createVehicleMesh(
       });
     }
 
+    // 4x4 Chrome Roll Bar + Twin Off-Road Roof Lights + Front Bullbar + Door Panel Gap Seams
+    const rollBarMat = new THREE.MeshStandardMaterial({
+      color: '#e2e8f0',
+      metalness: 0.94,
+      roughness: 0.14,
+    });
+    const rollArch = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.08, 0.08), rollBarMat);
+    rollArch.position.set(0, 1.82, -0.62);
+    [-0.82, 0.82].forEach((rx) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.72, 0.07), rollBarMat);
+      post.position.set(rx, 1.46, -0.62);
+      group.add(post);
+    });
+    [-0.36, 0.36].forEach((lx) => {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.1, 12).rotateX(Math.PI / 2), chassisMat);
+      pod.position.set(lx, 1.9, -0.62);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.07, 12), new THREE.MeshBasicMaterial({ color: '#fef08a' }));
+      lens.position.set(lx, 1.9, -0.565);
+      group.add(pod, lens);
+    });
+    const bullbar = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.24, 0.12), chassisMat);
+    bullbar.position.set(0, 0.62, 2.52);
+    const seamMat = new THREE.MeshStandardMaterial({ color: '#05070a', roughness: 0.95 });
+    [-0.99, 0.99].forEach((sx) => {
+      const doorSeam = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.68, 0.015), seamMat);
+      doorSeam.position.set(sx, 0.85, 0.28);
+      group.add(doorSeam);
+    });
+    group.add(rollArch, bullbar);
+
+    polishVehiclePBR(group);
     return group;
   }
 
@@ -1931,6 +2229,22 @@ export function createVehicleMesh(
       });
     }
 
+    // Twin Rooftop AC Condenser Pods & Recessed Door Panel Seams on BRTC Bus
+    const acPodMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.52 });
+    [-1.4, 1.4].forEach((az) => {
+      const acPod = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.24, 1.7), acPodMat);
+      acPod.position.set(0, 3.18, az);
+      acPod.castShadow = true;
+      group.add(acPod);
+    });
+    const busSeamMat = new THREE.MeshStandardMaterial({ color: '#05070a', roughness: 0.95 });
+    [2.7, -2.5].forEach((dz) => {
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.85, 0.02), busSeamMat);
+      seam.position.set(1.27, 1.45, dz);
+      group.add(seam);
+    });
+
+    polishVehiclePBR(group);
     return group;
   }
 
@@ -2072,6 +2386,7 @@ export function createVehicleMesh(
     propHub.position.set(0, 0.06, -3.10);
     group.add(cowl, cowlStripe, driveLeg, propHub);
 
+    polishVehiclePBR(group);
     return group;
   }
 
@@ -2394,6 +2709,7 @@ export function createVehicleMesh(
       });
     }
 
+    polishVehiclePBR(group);
     return group;
   }
 
@@ -2612,12 +2928,12 @@ export function createVehicleMesh(
             m.material = new THREE.MeshPhysicalMaterial({
               color: '#0b1220',
               transparent: true,
-              opacity: 0.38,
-              metalness: 0.1,
-              roughness: 0.03,
+              opacity: 0.36,
+              metalness: 0.12,
+              roughness: 0.02,
               clearcoat: 1.0,
               clearcoatRoughness: 0.02,
-              envMapIntensity: 1.6,
+              envMapIntensity: 2.0,
             });
           } else if (mName === 'Headlight' || mName === 'Projector_Glass') {
             m.material = new THREE.MeshStandardMaterial({
@@ -2640,23 +2956,29 @@ export function createVehicleMesh(
               metalness: 0.2,
             });
           } else if (mName === 'Rim1' || mName === 'Rim2') {
-            // Polished alloy: bright metal, sharp environment reflections.
+            // Polished gold/alloy wheels with sharp environment reflections.
+            const goldPbr = getProceduralPBRSet('gold_metal', '#eab308', 2, 2);
+            const useGoldRim = !isPolice && (carModelKey === 'ferrari' || seed % 2 === 0);
             m.material = new THREE.MeshStandardMaterial({
-              color: '#cbd5e1',
-              metalness: 1.0,
-              roughness: 0.16,
-              envMapIntensity: 1.8,
+              color: useGoldRim ? '#eab308' : '#e2e8f0',
+              map: useGoldRim ? goldPbr.map : null,
+              roughnessMap: goldPbr.roughnessMap,
+              metalness: 0.98,
+              roughness: 0.13,
+              envMapIntensity: 2.0,
             });
           } else if (
             mName === 'metal_chrome' ||
             mName === 'metal_gray' ||
             mName === 'Hardware'
           ) {
+            const goldPbr = getProceduralPBRSet('gold_metal', '#facc15', 2, 2);
             m.material = new THREE.MeshStandardMaterial({
-              color: '#e2e8f0',
-              metalness: 1.0,
+              color: carModelKey === 'ferrari' ? '#eab308' : '#e2e8f0',
+              roughnessMap: goldPbr.roughnessMap,
+              metalness: 0.98,
               roughness: 0.12,
-              envMapIntensity: 1.9,
+              envMapIntensity: 1.95,
             });
           } else if (mName === 'Brake') {
             // Brake caliper: painted, slightly rough cast metal.
@@ -2671,15 +2993,24 @@ export function createVehicleMesh(
             clonedMat.metalness = 0.85;
             m.material = clonedMat;
           } else if (mName === 'Tireside') {
-            // Keep the baked tire sidewall (branding/lettering) but make it rubber.
+            // Keep the baked tire sidewall (branding/lettering) but make it matte rubber.
+            const tyrePbr = getProceduralPBRSet('tyre_rubber', '#111827', 2, 2);
             const clonedMat = (origMat as THREE.MeshStandardMaterial).clone();
-            clonedMat.roughness = 0.88;
+            clonedMat.roughness = 0.9;
+            clonedMat.roughnessMap = tyrePbr.roughnessMap;
+            clonedMat.normalMap = tyrePbr.normalMap;
+            clonedMat.normalScale = new THREE.Vector2(0.35, 0.35);
             clonedMat.metalness = 0.0;
             m.material = clonedMat;
           } else if (mName === 'Tiretread' || mName === 'Tires') {
+            const tyrePbr = getProceduralPBRSet('tyre_rubber', '#0f172a', 2, 2);
             m.material = new THREE.MeshStandardMaterial({
               color: '#0d1014',
-              roughness: 0.94,
+              map: tyrePbr.map,
+              normalMap: tyrePbr.normalMap,
+              normalScale: new THREE.Vector2(0.45, 0.45),
+              roughnessMap: tyrePbr.roughnessMap,
+              roughness: 0.92,
               metalness: 0.02,
             });
           } else if (mName === 'Carbon_Fiber' || mName === 'carbon_fibre_trim') {
@@ -3135,8 +3466,10 @@ export function createCharacterMesh(
             matName === 'Wolf3D_Outfit_Top' ||
             matName === 'T-shirt'
           ) {
-            mat.normalMap = null;
-            mat.roughnessMap = null;
+            const clothPbr = getProceduralPBRSet('wall_plaster', '#ffffff', 5, 5);
+            mat.normalMap = clothPbr.normalMap;
+            mat.normalScale = new THREE.Vector2(0.14, 0.14);
+            mat.roughnessMap = clothPbr.roughnessMap;
             mat.metalnessMap = null;
             if (isPlayer || (!wearsLungi && !isHajiElder)) {
               mat.map = loadRealTexture(isPlayer ? playerTopTex : '/textures/modern_street_jacket.png');
@@ -3146,16 +3479,18 @@ export function createCharacterMesh(
             } else {
               mat.color.copy(brightTopTint);
             }
-            mat.roughness = 0.65;
-            mat.metalness = 0.12;
+            mat.roughness = 0.72;
+            mat.metalness = 0.08;
             mat.needsUpdate = true;
           } else if (
             m.name === 'Wolf3D_Outfit_Bottom' ||
             matName === 'Wolf3D_Outfit_Bottom' ||
             matName === 'short'
           ) {
-            mat.normalMap = null;
-            mat.roughnessMap = null;
+            const denimPbr = getProceduralPBRSet('wall_plaster', '#ffffff', 6, 6);
+            mat.normalMap = denimPbr.normalMap;
+            mat.normalScale = new THREE.Vector2(0.18, 0.18);
+            mat.roughnessMap = denimPbr.roughnessMap;
             mat.metalnessMap = null;
             if (wearsLungi && lungiTex) {
               mat.map = lungiTex;
@@ -3195,14 +3530,21 @@ export function createCharacterMesh(
             m.name === 'Wolf3D_Head' ||
             m.name === 'Wolf3D_Body' ||
             matName === 'Wolf3D_Skin' ||
-            matName === 'skin'
+            matName === 'skin' ||
+            matName.toLowerCase().includes('skin')
           ) {
             mat.color.set('#ffffff').lerp(skinTint, 0.55);
+            mat.roughness = 0.52;
+            applySkinSSS(mat, SHARED_SUN_DIR_UNIFORM);
           } else if (m.name === 'Mesh' || matName === 'Wolf3D_Headwear') {
             mat.color.set(
               isHajiElder ? '#ffffff' : wearsLungi ? '#f87171' : '#93c5fd'
             );
           } else if (modelKey === 'soldier') {
+            const tacPbr = getProceduralPBRSet('wall_plaster', '#ffffff', 5, 5);
+            mat.normalMap = tacPbr.normalMap;
+            mat.normalScale = new THREE.Vector2(0.16, 0.16);
+            mat.roughnessMap = tacPbr.roughnessMap;
             mat.color.set('#ffffff').lerp(brightTopTint, 0.18);
           }
 
@@ -3508,6 +3850,64 @@ export function createCharacterMesh(
       clonedScene.position.y = footYOffset;
       group.add(clonedScene);
       limbs.gltfRoot = clonedScene;
+
+      // Attach authentic 3D Dhaka headgear & eyewear to the Head bone
+      let headBone: THREE.Object3D | undefined;
+      clonedScene.traverse((node) => {
+        if (!headBone && node.name.replace(/^mixamorig[:_]?/, '') === 'Head') {
+          headBone = node;
+        }
+      });
+      if (headBone) {
+        if (role === 'police_officer' || role === 'security_guard') {
+          const cap = new THREE.Group();
+          const crown = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.115, 0.105, 0.08, 16),
+            new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.65 })
+          );
+          crown.position.y = 0.17;
+          const visor = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.11, 0.11, 0.015, 14, 1, false, -Math.PI * 0.4, Math.PI * 0.8),
+            new THREE.MeshPhysicalMaterial({ color: '#020617', roughness: 0.12, clearcoat: 0.9 })
+          );
+          visor.position.set(0, 0.135, 0.055);
+          const badge = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.018, 0),
+            new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.95, roughness: 0.15 })
+          );
+          badge.position.set(0, 0.175, 0.11);
+          cap.add(crown, visor, badge);
+          headBone.add(cap);
+        } else if (isHajiElder) {
+          const tupi = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.1, 0.105, 0.07, 16),
+            new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.85 })
+          );
+          tupi.position.y = 0.16;
+          headBone.add(tupi);
+        } else if (isKamal || isSikder) {
+          const glasses = new THREE.Group();
+          const lensMat = new THREE.MeshPhysicalMaterial({
+            color: '#090d16',
+            metalness: 0.35,
+            roughness: 0.04,
+            clearcoat: 1.0,
+            envMapIntensity: 1.9,
+          });
+          [-0.036, 0.036].forEach((gx) => {
+            const lens = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.032, 0.015), lensMat);
+            lens.position.set(gx, 0.065, 0.105);
+            glasses.add(lens);
+          });
+          const bridge = new THREE.Mesh(
+            new THREE.BoxGeometry(0.025, 0.008, 0.012),
+            new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.95, roughness: 0.18 })
+          );
+          bridge.position.set(0, 0.07, 0.105);
+          glasses.add(bridge);
+          headBone.add(glasses);
+        }
+      }
 
       // Story Contact Overhead 3D Gold Beacon
       if (isStoryNPC) {
@@ -5163,11 +5563,12 @@ export function createFlyoverGantryTexture(
   ctx.font = '900 42px sans-serif';
   ctx.fillText('↑', 56, 84);
 
-  ctx.font = 'bold 40px "Noto Sans Bengali", sans-serif';
-  ctx.fillText(line1Bn, 120, 76);
-  ctx.font = '700 26px sans-serif';
+  ctx.fillStyle = '#ffffff';
+  fitTextToWidth(ctx, line1Bn, 'bold', 40, 22, BANGLA_FONT, 840);
+  ctx.fillText(line1Bn, 120, 76, 840);
+  fitTextToWidth(ctx, line1En, '700', 26, 16, SANS_FONT, 840);
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText(line1En, 120, 120);
+  ctx.fillText(line1En, 120, 120, 840);
 
   ctx.strokeStyle = 'rgba(255,255,255,0.45)';
   ctx.lineWidth = 3;
@@ -5184,11 +5585,12 @@ export function createFlyoverGantryTexture(
   ctx.font = '900 40px sans-serif';
   ctx.fillText('↗', 54, 236);
 
-  ctx.font = 'bold 38px "Noto Sans Bengali", sans-serif';
-  ctx.fillText(line2Bn, 120, 218);
-  ctx.font = '700 26px sans-serif';
+  ctx.fillStyle = '#ffffff';
+  fitTextToWidth(ctx, line2Bn, 'bold', 38, 22, BANGLA_FONT, 840);
+  ctx.fillText(line2Bn, 120, 218, 840);
+  fitTextToWidth(ctx, line2En, '700', 26, 16, SANS_FONT, 840);
   ctx.fillStyle = '#fde68a';
-  ctx.fillText(line2En, 120, 266);
+  ctx.fillText(line2En, 120, 266, 840);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -5242,10 +5644,10 @@ export function createFobBillboardTexture(
   ctx.roundRect(36, 48, 224, 86, 18);
   ctx.fill();
   ctx.fillStyle = bgColor;
-  ctx.font = '900 38px "Inter", sans-serif';
+  fitTextToWidth(ctx, brand, '900', 38, 20, SANS_FONT, 196);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(brand, 148, 92);
+  ctx.fillText(brand, 148, 92, 196);
 
   // Official Dhaka Campaign Tag under Brand Pill
   ctx.fillStyle = 'rgba(254, 240, 138, 0.92)';
@@ -5258,16 +5660,16 @@ export function createFobBillboardTexture(
   ctx.shadowColor = 'rgba(0,0,0,0.5)';
   ctx.shadowBlur = 8;
   ctx.fillStyle = '#fef08a';
-  ctx.font = 'bold 38px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
-  ctx.fillText(headlineBn, 300, 110);
+  fitTextToWidth(ctx, headlineBn, 'bold', 38, 22, BANGLA_FONT, 680);
+  ctx.fillText(headlineBn, 300, 110, 680);
   ctx.restore();
 
   ctx.fillStyle = 'rgba(255,255,255,0.3)';
   ctx.fillRect(300, 152, 680, 3);
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 24px "Inter", sans-serif';
-  ctx.fillText(subEn, 300, 200);
+  fitTextToWidth(ctx, subEn, '700', 24, 15, SANS_FONT, 680);
+  ctx.fillText(subEn, 300, 200, 680);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -5364,19 +5766,19 @@ export function createMallSignboardTexture(
   ctx.strokeRect(24, 24, 976, 272);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 52px "Noto Sans Bengali", sans-serif';
-  ctx.fillText(mallNameBn, 54, 96);
+  fitTextToWidth(ctx, mallNameBn, 'bold', 50, 26, BANGLA_FONT, 916);
+  ctx.fillText(mallNameBn, 54, 96, 916);
 
   ctx.fillStyle = '#facc15';
-  ctx.font = '900 40px "Inter", sans-serif';
-  ctx.fillText(mallNameEn, 54, 168);
+  fitTextToWidth(ctx, mallNameEn, '900', 40, 22, SANS_FONT, 916);
+  ctx.fillText(mallNameEn, 54, 168, 916);
 
   ctx.fillStyle = 'rgba(250, 204, 21, 0.5)';
-  ctx.fillRect(54, 198, 900, 2);
+  ctx.fillRect(54, 198, 916, 2);
 
   ctx.fillStyle = '#e2e8f0';
-  ctx.font = '600 26px "Inter", sans-serif';
-  ctx.fillText(tagline, 54, 248);
+  fitTextToWidth(ctx, tagline, '600', 26, 16, SANS_FONT, 916);
+  ctx.fillText(tagline, 54, 248, 916);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -5444,18 +5846,18 @@ export function createMetroStationSignTexture(
   ctx.fillText(lineLabel, 248, 76);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 46px "Noto Sans Bengali", sans-serif';
-  ctx.fillText(stationNameBn, 228, 146);
+  fitTextToWidth(ctx, stationNameBn, 'bold', 46, 24, BANGLA_FONT, 756);
+  ctx.fillText(stationNameBn, 228, 146, 756);
 
   ctx.fillStyle = '#fde68a';
-  ctx.font = '800 34px "Inter", sans-serif';
-  ctx.fillText(stationNameEn, 228, 204);
+  fitTextToWidth(ctx, stationNameEn, '800', 34, 20, SANS_FONT, 756);
+  ctx.fillText(stationNameEn, 228, 204, 756);
 
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
   ctx.fillRect(228, 224, 756, 2);
   ctx.fillStyle = '#bae6fd';
-  ctx.font = '700 24px "Inter", sans-serif';
-  ctx.fillText(subText, 228, 264);
+  fitTextToWidth(ctx, subText, '700', 24, 15, SANS_FONT, 756);
+  ctx.fillText(subText, 228, 264, 756);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -5615,17 +6017,18 @@ export function createHeritageSignboardTexture(
   });
 
   ctx.fillStyle = accentColor;
-  ctx.font = 'bold 52px "Noto Sans Bengali", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(titleBn, 512, 98);
+  ctx.textBaseline = 'middle';
+  fitTextToWidth(ctx, titleBn, 'bold', 52, 26, BANGLA_FONT, 860);
+  ctx.fillText(titleBn, 512, 98, 860);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 36px "Inter", sans-serif';
-  ctx.fillText(titleEn, 512, 174);
+  fitTextToWidth(ctx, titleEn, '900', 36, 20, SANS_FONT, 860);
+  ctx.fillText(titleEn, 512, 174, 860);
 
   ctx.fillStyle = '#fde68a';
-  ctx.font = 'italic 26px "Inter", serif';
-  ctx.fillText(subtitle, 512, 242);
+  fitTextToWidth(ctx, subtitle, 'italic', 26, 16, SANS_FONT, 860);
+  ctx.fillText(subtitle, 512, 242, 860);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
