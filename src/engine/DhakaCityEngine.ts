@@ -10211,15 +10211,41 @@ export class DhakaCityEngine {
           Math.hypot(cs.x - this.playerPos.x, cs.z - this.playerPos.z) < 12
       );
       if (curVeh && nearStation && curVeh.type !== 'rickshaw') {
-        if (store.spendTaka(100, nearStation.isMarine ? 'Marine Fuel Dock Refuel' : 'CNG Station Refuel & Tune-Up', 'জ্বালানি ও সার্ভিস')) {
+        const isAlreadyFull = curVeh.health >= curVeh.maxHealth * 0.92 && (curVeh.fuel ?? 100) >= 92;
+        if (store.spendTaka(100, nearStation.isMarine ? 'Marine Fuel Dock Refuel' : isAlreadyFull ? 'Dhaka Custom Respray & Gold Rims' : 'CNG Station Refuel & Tune-Up', 'জ্বালানি ও কাস্টম সার্ভিস')) {
           curVeh.health = curVeh.maxHealth;
           curVeh.fuel = 100;
           curVeh.lowFuelWarned = false;
+          if (isAlreadyFull && !nearStation.isMarine) {
+            const customColors = ['#0284c7', '#b91c1c', '#059669', '#eab308', '#1e293b', '#7c3aed'];
+            const nextCol = customColors[Math.floor(Math.random() * customColors.length)];
+            const vMesh = this.vehicleMeshes.get(curVeh.id);
+            vMesh?.traverse((c) => {
+              if ((c as THREE.Mesh).isMesh) {
+                const mat = (c as THREE.Mesh).material;
+                if (mat instanceof THREE.MeshPhysicalMaterial && (mat.clearcoat ?? 0) > 0.5 && !mat.transparent) {
+                  mat.color.set(nextCol);
+                } else if (mat instanceof THREE.MeshStandardMaterial && mat.metalness >= 0.85 && c.name !== 'accent_mirror') {
+                  mat.color.set('#eab308');
+                }
+              }
+            });
+          }
           dhakaAudio.playSfx('pickup');
           store.showBanner({
-            titleEn: nearStation.isMarine ? '⚓ PIER FUEL: FULL TANK & HULL REPAIRED!' : '⛽ CNG STATION: FULL TANK & VEHICLE RESTORED!',
-            titleBn: nearStation.isMarine ? '⚓ ঘাট ফুয়েল: ফুল ট্যাংক ও নৌকা মেরামত সম্পন্ন!' : '⛽ সিএনজি পাম্প: ফুল গ্যাস ও গাড়ি সার্ভিস সম্পন্ন!',
-            subtitleEn: 'Refueled and restored to 100% condition.',
+            titleEn: nearStation.isMarine
+              ? '⚓ PIER FUEL: FULL TANK & HULL REPAIRED!'
+              : isAlreadyFull
+              ? '🎨 DHAKA CUSTOMS: RESPRAY & GOLD RIMS APPLIED!'
+              : '⛽ CNG STATION: FULL TANK & VEHICLE RESTORED!',
+            titleBn: nearStation.isMarine
+              ? '⚓ ঘাট ফুয়েল: ফুল ট্যাংক ও নৌকা মেরামত সম্পন্ন!'
+              : isAlreadyFull
+              ? '🎨 ঢাকা কাস্টমস: নতুন রঙ ও গোল্ড রিম লাগানো হয়েছে!'
+              : '⛽ সিএনজি পাম্প: ফুল গ্যাস ও গাড়ি সার্ভিস সম্পন্ন!',
+            subtitleEn: isAlreadyFull
+              ? 'Fresh metallic clearcoat & polished gold wheels installed.'
+              : 'Refueled and restored to 100% condition. Press [E] again for Custom Respray!',
             subtitleBn: 'জ্বালানি ভরা ও ১০০% মেরামত সম্পন্ন হয়েছে।',
             tone: 'green',
           });
@@ -14380,6 +14406,21 @@ export class DhakaCityEngine {
         blockedAhead = true;
         if (Math.random() < 0.015) {
           dhakaAudio.playHorn(stats.hornType);
+        }
+      }
+
+      // Smarter Traffic Yielding: when player honks or police sirens are active, cars ahead gently pull aside
+      if (
+        (this.hornFlashTimer > 0 || wantedLevel >= 2) &&
+        Math.abs(veh.y - this.playerPos.y) <= 2.5 &&
+        distToPlayer < 18 &&
+        pForward < -1.0
+      ) {
+        const yieldX = veh.x + rightX * 1.35 * dt;
+        const yieldZ = veh.z + rightZ * 1.35 * dt;
+        if (!this.checkWorldObstacle(yieldX, yieldZ, 1.2, veh.id, veh.y)) {
+          veh.x = yieldX;
+          veh.z = yieldZ;
         }
       }
 
