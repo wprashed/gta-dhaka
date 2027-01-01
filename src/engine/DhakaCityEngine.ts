@@ -792,13 +792,12 @@ export class DhakaCityEngine {
     this.waterNormalTex.wrapT = THREE.RepeatWrapping;
 
     const waterMat = new THREE.MeshStandardMaterial({
-      color: '#082f3d',
+      color: '#0e7490',
       normalMap: this.waterNormalTex,
-      normalScale: new THREE.Vector2(0.34, 0.34),
-      roughness: 0.12,
-      metalness: 0.38,
-      envMap: this.reflectionRenderTarget.texture,
-      envMapIntensity: 1.65,
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughness: 0.22,
+      metalness: 0.12,
+      envMapIntensity: 1.35,
     });
     this.waterMatRef = waterMat;
 
@@ -865,10 +864,11 @@ export class DhakaCityEngine {
       this.scene.add(seawall);
     }
 
-    [-180, -65, 12, 95, 220].forEach((lx) => {
+    // Dock Sadarghat launches in open river bays between bridges (X=-170, 0, 220, 440)
+    [-110, -58, 62, 125, 315].forEach((lx, idx) => {
       const launch = createBurigangaLaunchMesh();
-      launch.position.set(lx, 0.2, 318);
-      launch.rotation.y = Math.PI / 2 + (lx === 12 ? -0.12 : 0.05);
+      launch.position.set(lx, 0.2, 326);
+      launch.rotation.y = Math.PI / 2 + (idx % 2 === 0 ? 0.04 : -0.04);
       this.scene.add(launch);
       this.launchBoats.push(launch);
     });
