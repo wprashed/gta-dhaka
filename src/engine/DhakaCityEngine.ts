@@ -179,6 +179,7 @@ export class DhakaCityEngine {
   private reflectionRenderTarget!: THREE.WebGLCubeRenderTarget;
   private reflectionCubeCamera!: THREE.CubeCamera;
   private reflectionFrameCounter = 0;
+  private lastReflectionPos = new THREE.Vector3(9999, 0, 9999);
   private waterMatRef: THREE.MeshStandardMaterial | null = null;
   private composer!: EffectComposer;
   private bloomPass!: UnrealBloomPass;
@@ -1957,7 +1958,7 @@ export class DhakaCityEngine {
 
     let hadDriver = false;
     if (mesh) {
-      (mesh as any).isPlayerDriven = true;
+      mesh.userData.isPlayerDriven = true;
       if (!mesh.userData) mesh.userData = {};
       mesh.userData.noDriver = true;
 
@@ -9923,6 +9924,7 @@ export class DhakaCityEngine {
 
       // Align Arif with camera aim direction when firing
       this.playerRotation = this.cameraYaw + Math.PI;
+      this.triggerGamepadHaptics(75, 0.35, 0.65);
 
       // Realistic muzzle climb & camera kickback (Tanvir Tactical Marksman = zero recoil!)
       if (!isTanvir) {
@@ -10249,6 +10251,9 @@ export class DhakaCityEngine {
             subtitleBn: 'জ্বালানি ভরা ও ১০০% মেরামত সম্পন্ন হয়েছে।',
             tone: 'green',
           });
+          if (isAlreadyFull && !nearStation.isMarine) {
+            store.unlockAchievement('dhaka_customs', 'Dhaka Customs Tuner', 'ঢাকা কাস্টমস টিউনার');
+          }
           return;
         }
       }
@@ -10371,7 +10376,7 @@ export class DhakaCityEngine {
       this.playerLimbs.group.rotation.set(0, 0, 0);
       const mesh = this.vehicleMeshes.get(closestVeh.id);
       if (mesh) {
-        (mesh as any).isPlayerDriven = true;
+        mesh.userData.isPlayerDriven = true;
         if (!mesh.userData) mesh.userData = {};
         mesh.userData.noDriver = true;
 
@@ -11413,13 +11418,20 @@ export class DhakaCityEngine {
     this.updateCamera(dt, store.cameraMode);
     this.updateDustPuffs(dt);
 
-    // Update live scene CubeCamera reflections on startup and every ~240 frames (zero FPS hit!)
+    // Update live scene CubeCamera reflections on startup, every 240 frames, or when moving >120m between districts
     this.reflectionFrameCounter++;
+    const distFromLastRefl = Math.hypot(
+      this.playerPos.x - this.lastReflectionPos.x,
+      this.playerPos.z - this.lastReflectionPos.z
+    );
     if (
       this.reflectionCubeCamera &&
       this.reflectionRenderTarget &&
-      (this.reflectionFrameCounter === 2 || this.reflectionFrameCounter % 240 === 0)
+      (this.reflectionFrameCounter === 2 ||
+        this.reflectionFrameCounter % 240 === 0 ||
+        distFromLastRefl > 120)
     ) {
+      this.lastReflectionPos.copy(this.playerPos);
       const activeVehMesh = this.activeVehicleId
         ? this.vehicleMeshes.get(this.activeVehicleId)
         : null;
@@ -12754,6 +12766,25 @@ export class DhakaCityEngine {
     });
   }
 
+  private triggerGamepadHaptics(
+    duration = 120,
+    weakMagnitude = 0.4,
+    strongMagnitude = 0.6
+  ) {
+    try {
+      const gp = navigator.getGamepads?.()?.[0];
+      const actuator = gp?.vibrationActuator as
+        | { playEffect?: (type: string, opts: Record<string, number>) => void }
+        | undefined;
+      actuator?.playEffect?.('dual-rumble', {
+        startDelay: 0,
+        duration,
+        weakMagnitude,
+        strongMagnitude,
+      });
+    } catch {}
+  }
+
   private pollGamepad(dt: number) {
     const pads = navigator.getGamepads?.();
     const gp = pads?.[0];
@@ -13629,6 +13660,7 @@ export class DhakaCityEngine {
           // Direct head-on impact into railing, wall or concrete post
           if (Math.abs(veh.speed) > 4.5) {
             dhakaAudio.playSfx('crash');
+            this.triggerGamepadHaptics(180, 0.65, 0.95);
             this.cameraTrauma = Math.min(
               1.0,
               this.cameraTrauma + Math.abs(veh.speed) / 11
@@ -13690,6 +13722,12 @@ export class DhakaCityEngine {
     // Position dynamic vehicle headlight cone ahead of car (auto at night/rain, manual [L], or horn flash)
     if (this.hornFlashTimer > 0) this.hornFlashTimer = Math.max(0, this.hornFlashTimer - dt);
     const storeState = useGameStore.getState();
+    if (Math.abs(veh.speed) * 3.6 >= 115) {
+      storeState.unlockAchievement('speed_demon', 'Purbachal Speed Demon', 'পূর্বাঞ্চল স্পিড ডেমন');
+    }
+    if (storeState.wantedLevel >= 5) {
+      storeState.unlockAchievement('wanted_5', 'Dhaka Most Wanted ★5', 'মোস্ট ওয়ান্টেড ★৫');
+    }
     const isNightOrRain =
       storeState.weather === 'night' ||
       storeState.weather === 'monsoon_rain' ||
@@ -13758,7 +13796,7 @@ export class DhakaCityEngine {
     }
 
     if (mesh) {
-      (mesh as any).isPlayerDriven = true;
+      mesh.userData.isPlayerDriven = true;
       if (!mesh.userData) mesh.userData = {};
       mesh.userData.noDriver = true;
 

@@ -115,6 +115,8 @@ interface GameState {
   // Gameplay status flags
   isWasted: boolean;
   isBusted: boolean;
+  unlockedAchievements: string[];
+  unlockAchievement: (id: string, titleEn: string, titleBn: string) => void;
 
   // Engine command bridge callbacks
   spawnVehicleRequest: VehicleType | null;
@@ -313,6 +315,23 @@ export const useGameStore = create<GameState>((set, get) => ({
   currentDistrict: 'farmgate',
   isWasted: false,
   isBusted: false,
+  unlockedAchievements: [],
+  unlockAchievement: (id, titleEn, titleBn) => {
+    const s = get();
+    if (s.unlockedAchievements.includes(id)) return;
+    set((state) => ({
+      unlockedAchievements: [...state.unlockedAchievements, id],
+    }));
+    s.addTaka(250, `Achievement: ${titleEn}`, `অর্জন: ${titleBn}`);
+    s.showBanner({
+      titleEn: `🏆 ACHIEVEMENT: ${titleEn} (+৳250)`,
+      titleBn: `🏆 অর্জন: ${titleBn} (+৳২৫০)`,
+      subtitleEn: 'Milestone unlocked in Dhaka City!',
+      subtitleBn: 'ঢাকা সিটিতে নতুন মাইলফলক অর্জিত হয়েছে!',
+      rewardTaka: 250,
+      tone: 'gold',
+    });
+  },
 
   selectedCharacterId: 'arif',
   outfits: PLAYER_OUTFITS,

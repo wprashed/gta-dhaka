@@ -941,7 +941,7 @@ export function createVehicleMesh(
     // Real 3D Human GLB CNG Driver sitting inside the cockpit (traffic only)
     if (hasDriver) {
       ensureModelLoaded('readyplayerme1', (gltf) => {
-        if (!hasDriver || (group as any).isPlayerDriven || group.userData?.noDriver) return;
+        if (!hasDriver || group.userData?.isPlayerDriven || group.userData?.noDriver) return;
         try {
           const driver = SkeletonUtils.clone(gltf.scene);
           driver.name = 'npc_driver';
@@ -1510,7 +1510,7 @@ export function createVehicleMesh(
     // 5. Real 3D Human GLB Rickshaw Puller in Checkered Bangladeshi Lungi gripping handlebars (traffic only)
     if (hasDriver) {
       ensureModelLoaded('readyplayerme1', (gltf) => {
-        if (!hasDriver || (group as any).isPlayerDriven || group.userData?.noDriver) return;
+        if (!hasDriver || group.userData?.isPlayerDriven || group.userData?.noDriver) return;
         try {
           const puller = SkeletonUtils.clone(gltf.scene);
           puller.name = 'npc_driver';
@@ -1739,7 +1739,7 @@ export function createVehicleMesh(
     // 3D Human driver seated in the pickup double-cab
     if (hasDriver) {
       ensureModelLoaded('readyplayerme1', (driverGltf) => {
-        if (!hasDriver || (group as any).isPlayerDriven || group.userData?.noDriver) return;
+        if (!hasDriver || group.userData?.isPlayerDriven || group.userData?.noDriver) return;
         try {
           const driver = SkeletonUtils.clone(driverGltf.scene);
           driver.name = 'npc_driver';
@@ -2172,7 +2172,7 @@ export function createVehicleMesh(
     // Bus driver seated in the elevated front driver cabin (traffic only)
     if (hasDriver) {
       ensureModelLoaded('readyplayerme1', (driverGltf) => {
-        if (!hasDriver || (group as any).isPlayerDriven || group.userData?.noDriver) return;
+        if (!hasDriver || group.userData?.isPlayerDriven || group.userData?.noDriver) return;
         try {
           const driver = SkeletonUtils.clone(driverGltf.scene);
           driver.name = 'npc_driver';
@@ -2257,7 +2257,7 @@ export function createVehicleMesh(
       clearcoat: 0.9,
     });
     const antiFoulMat = new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.48 });
-    const whiteGelMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.28, clearcoat: 0.6 } as any);
+    const whiteGelMat = new THREE.MeshPhysicalMaterial({ color: '#f8fafc', roughness: 0.24, clearcoat: 0.65 });
     const canopyMat = new THREE.MeshStandardMaterial({ color: '#0c4a6e', roughness: 0.58, side: THREE.DoubleSide });
     const chromeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.92, roughness: 0.14 });
     const teakDeckMat = new THREE.MeshStandardMaterial({ color: '#854d0e', roughness: 0.72 });
@@ -2610,7 +2610,7 @@ export function createVehicleMesh(
     // 3D Human GLB Rider seated on Dhaka Motorcycle gripping handlebars (traffic only)
     if (hasDriver) {
       ensureModelLoaded('rpm_male', (gltf) => {
-        if (!hasDriver || (group as any).isPlayerDriven || group.userData?.noDriver) return;
+        if (!hasDriver || group.userData?.isPlayerDriven || group.userData?.noDriver) return;
         try {
           const rider = SkeletonUtils.clone(gltf.scene);
           rider.name = 'npc_driver';
@@ -3068,7 +3068,7 @@ export function createVehicleMesh(
       // 3D Human driver seated in the car's driver seat (traffic only)
       if (hasDriver) {
         ensureModelLoaded('readyplayerme1', (driverGltf) => {
-          if (!hasDriver || (group as any).isPlayerDriven || group.userData?.noDriver) return;
+          if (!hasDriver || group.userData?.isPlayerDriven || group.userData?.noDriver) return;
           try {
             const driver = SkeletonUtils.clone(driverGltf.scene);
             driver.name = 'npc_driver';
