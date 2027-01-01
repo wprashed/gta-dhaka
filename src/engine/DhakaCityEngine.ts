@@ -11484,6 +11484,8 @@ export class DhakaCityEngine {
         .project(this.camera);
       this.cinematicPass.uniforms.uTime.value = this.clock.getElapsedTime();
       this.cinematicPass.uniforms.uSpeedNorm.value = speedNorm;
+      this.cinematicPass.uniforms.uShutterBlur.value = store.motionBlurEnabled ? 0.5 : 0.0;
+      this.cinematicPass.uniforms.uGrainAmount.value = store.filmGrainEnabled ? 0.022 : 0.0;
       this.cinematicPass.uniforms.uFocusCenter.value.set(
         THREE.MathUtils.clamp(this.worldCenterFocus.x * 0.5 + 0.5, 0.25, 0.75),
         THREE.MathUtils.clamp(this.worldCenterFocus.y * 0.5 + 0.5, 0.25, 0.75)

@@ -90,6 +90,11 @@ export const PauseMenuModal: React.FC = () => {
     requestTeleport,
     graphicsQuality,
     setGraphicsQuality,
+    motionBlurEnabled,
+    toggleMotionBlur,
+    filmGrainEnabled,
+    toggleFilmGrain,
+    unlockedAchievements,
     musicVolume,
     sfxVolume,
     ambienceVolume,
@@ -1690,6 +1695,72 @@ export const PauseMenuModal: React.FC = () => {
                     {q}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+              <div>
+                <p className="text-sm font-bold text-white">
+                  {language === 'en'
+                    ? 'Cinematic Post-Processing (Motion Blur & Film Grain)'
+                    : 'সিনেমাটিক মোশন ব্লার ও ফিল্ম গ্রেইন'}
+                </p>
+                <p className="text-xs text-slate-400">
+                  180-degree shutter speed blur and subtle film grain grading.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={toggleMotionBlur}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase ${
+                    motionBlurEnabled
+                      ? 'bg-cyan-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  Blur: {motionBlurEnabled ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  onClick={toggleFilmGrain}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase ${
+                    filmGrainEnabled
+                      ? 'bg-cyan-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  Grain: {filmGrainEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            </div>
+
+            <div className="border-b border-slate-800 pb-4">
+              <p className="text-sm font-bold text-amber-400 mb-2">
+                🏆 Dhaka City Achievements ({unlockedAchievements.length}/3)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                {[
+                  ['dhaka_customs', 'Dhaka Customs Tuner', 'Respray & Gold Rims'],
+                  ['speed_demon', 'Purbachal Speed Demon', 'Reach 115+ KM/H'],
+                  ['wanted_5', 'Dhaka Most Wanted ★5', 'Trigger Wanted ★5'],
+                ].map(([id, title, desc]) => {
+                  const unlocked = unlockedAchievements.includes(id);
+                  return (
+                    <div
+                      key={id}
+                      className={`p-2.5 rounded-xl border ${
+                        unlocked
+                          ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                          : 'bg-slate-950 border-slate-800 text-slate-500'
+                      }`}
+                    >
+                      <p className="font-black">
+                        {unlocked ? '✅ ' : '🔒 '}
+                        {title}
+                      </p>
+                      <p className="text-[10px] mt-0.5">{desc}</p>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

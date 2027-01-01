@@ -43,6 +43,8 @@ interface GameState {
   pauseTab: PauseTab;
   language: Language;
   graphicsQuality: 'high' | 'low';
+  motionBlurEnabled: boolean;
+  filmGrainEnabled: boolean;
   cameraMode: 'third_person' | 'far_chase' | 'hood_close';
 
   // Player & Vehicle telemetry
@@ -198,6 +200,8 @@ interface GameState {
   setPauseTab: (tab: PauseTab) => void;
   toggleLanguage: () => void;
   setGraphicsQuality: (q: 'high' | 'low') => void;
+  toggleMotionBlur: () => void;
+  toggleFilmGrain: () => void;
   cycleCameraMode: () => void;
 
   updateTelemetry: (data: {
@@ -292,6 +296,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   pauseTab: 'map',
   language: 'en',
   graphicsQuality: 'high',
+  motionBlurEnabled: true,
+  filmGrainEnabled: true,
   cameraMode: 'third_person',
 
   playerX: 6,
@@ -555,6 +561,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   setGraphicsQuality: (q) => set({ graphicsQuality: q }),
+  toggleMotionBlur: () => set((s) => ({ motionBlurEnabled: !s.motionBlurEnabled })),
+  toggleFilmGrain: () => set((s) => ({ filmGrainEnabled: !s.filmGrainEnabled })),
 
   cycleCameraMode: () => {
     const modes: GameState['cameraMode'][] = [
