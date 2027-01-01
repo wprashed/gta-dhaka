@@ -891,7 +891,13 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   setWantedLevel: (level) => {
+    const prev = get().wantedLevel;
     const clamped = Math.max(0, Math.min(5, level));
+    if (clamped > prev) {
+      dhakaAudio.playSfx('wanted_up');
+    } else if (prev > 0 && clamped === 0) {
+      dhakaAudio.playSfx('wanted_clear');
+    }
     set({
       wantedLevel: clamped,
       wantedCooldown: clamped > 0 ? 22 + clamped * 8 : 0,
@@ -1247,7 +1253,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         equippedToolId: toolId,
       });
     } else {
-      dhakaAudio.playSfx('ui');
+      dhakaAudio.playSfx('weapon_wheel');
       set({ equippedToolId: toolId });
     }
   },

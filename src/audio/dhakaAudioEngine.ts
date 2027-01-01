@@ -1042,6 +1042,10 @@ class DhakaAudioEngine {
       | 'metro_door'
       | 'metro_horn'
       | 'thunder'
+      | 'wanted_up'
+      | 'wanted_clear'
+      | 'weapon_wheel'
+      | 'car_door'
   ) {
     this.init();
     if (!this.ctx) return;
@@ -1179,34 +1183,141 @@ class DhakaAudioEngine {
     }
 
     if (effect === 'wasted') {
-      // Deep ominous bass drop and minor resonant chord
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(110, now);
-      osc.frequency.exponentialRampToValueAtTime(38, now + 1.2);
-      gain.gain.setValueAtTime(0.35 * this.sfxVolume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 1.55);
+      // GTA-style slow-motion sub-bass drop + ominous dark minor triad + heartbeat thump
+      const sub = this.ctx.createOscillator();
+      const subGain = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(88, now);
+      sub.frequency.exponentialRampToValueAtTime(26, now + 1.55);
+      subGain.gain.setValueAtTime(0.45 * this.sfxVolume, now);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.75);
+      sub.connect(subGain);
+      subGain.connect(this.ctx.destination);
+      sub.start(now);
+      sub.stop(now + 1.8);
+
+      [110, 130.81, 164.81].forEach((f) => {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.92, now + 1.6);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(480, now);
+        filter.frequency.exponentialRampToValueAtTime(140, now + 1.6);
+        gain.gain.setValueAtTime(0.11 * this.sfxVolume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.65);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.7);
+      });
       return;
     }
 
     if (effect === 'busted') {
-      // Dramatic brass detention chord / gavel impact
+      // GTA-style police radio squelch + detention synth sting + handcuff click
+      const squelchDur = 0.22;
+      const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * squelchDur), this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.6;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1800;
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.18 * this.sfxVolume, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + squelchDur);
+      src.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(this.ctx.destination);
+      src.start(now);
+
+      [146.83, 110].forEach((f, idx) => {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, now + idx * 0.16);
+        gain.gain.setValueAtTime(0.16 * this.sfxVolume, now + idx * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.16 + 0.75);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + idx * 0.16);
+        osc.stop(now + idx * 0.16 + 0.8);
+      });
+      return;
+    }
+
+    if (effect === 'wanted_up') {
+      // GTA police dispatch radio double-chirp
+      [0, 0.11].forEach((off, idx) => {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(idx === 0 ? 1760 : 2349, now + off);
+        gain.gain.setValueAtTime(0.09 * this.sfxVolume, now + off);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.08);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + off);
+        osc.stop(now + off + 0.085);
+      });
+      return;
+    }
+
+    if (effect === 'wanted_clear') {
+      // Clean radar-clear chime
+      [880, 659.25, 523.25].forEach((f, idx) => {
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now + idx * 0.07);
+        gain.gain.setValueAtTime(0.12 * this.sfxVolume, now + idx * 0.07);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.2);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + idx * 0.07);
+        osc.stop(now + idx * 0.07 + 0.22);
+      });
+      return;
+    }
+
+    if (effect === 'weapon_wheel') {
+      // Crisp GTA V weapon-wheel mechanical tick
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(160, now);
-      osc.frequency.setValueAtTime(120, now + 0.12);
-      gain.gain.setValueAtTime(0.3 * this.sfxVolume, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.045);
+      gain.gain.setValueAtTime(0.18 * this.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.95);
+      osc.stop(now + 0.055);
+      return;
+    }
+
+    if (effect === 'car_door') {
+      // Heavy vehicle door latch thud
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(105, now);
+      osc.frequency.exponentialRampToValueAtTime(38, now + 0.11);
+      gain.gain.setValueAtTime(0.28 * this.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.14);
       return;
     }
 
@@ -1352,21 +1463,37 @@ class DhakaAudioEngine {
     }
 
     if (effect === 'cash' || effect === 'mission_complete') {
-      const notes = effect === 'mission_complete' ? [523.25, 659.25, 783.99, 1046.5] : [659.25, 880];
+      const notes =
+        effect === 'mission_complete'
+          ? [392.0, 523.25, 659.25, 783.99, 1046.5]
+          : [659.25, 880];
       notes.forEach((freq, idx) => {
         if (!this.ctx) return;
         const osc = this.ctx.createOscillator();
+        const sub = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
-        osc.type = 'triangle';
+        osc.type = effect === 'mission_complete' ? 'sawtooth' : 'triangle';
+        sub.type = 'sine';
         osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+        sub.frequency.setValueAtTime(freq * 0.5, now + idx * 0.09);
 
-        gain.gain.setValueAtTime(0.2 * this.sfxVolume, now + idx * 0.09);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.28);
+        const dur = effect === 'mission_complete' && idx === notes.length - 1 ? 0.65 : 0.28;
+        const vol = effect === 'mission_complete' ? 0.13 : 0.2;
+        gain.gain.setValueAtTime(vol * this.sfxVolume, now + idx * 0.09);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + dur);
 
-        osc.connect(gain);
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = effect === 'mission_complete' ? 1900 : 2800;
+
+        osc.connect(filter);
+        sub.connect(filter);
+        filter.connect(gain);
         gain.connect(this.ctx.destination);
         osc.start(now + idx * 0.09);
-        osc.stop(now + idx * 0.09 + 0.3);
+        sub.start(now + idx * 0.09);
+        osc.stop(now + idx * 0.09 + dur + 0.02);
+        sub.stop(now + idx * 0.09 + dur + 0.02);
       });
       return;
     }

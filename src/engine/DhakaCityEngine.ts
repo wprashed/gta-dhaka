@@ -10486,6 +10486,7 @@ export class DhakaCityEngine {
       this.isCrouching = false;
       this.isAiming = false;
       this.activeVehicleId = closestVeh.id;
+      dhakaAudio.playSfx('car_door');
       closestVeh.isTraffic = false;
       this.playerLimbs.group.rotation.set(0, 0, 0);
       const mesh = this.vehicleMeshes.get(closestVeh.id);
