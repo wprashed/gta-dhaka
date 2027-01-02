@@ -520,6 +520,7 @@ export class DhakaCityEngine {
   private fanushLanterns: THREE.Group | null = null;
   private loadSheddingTimer = 0;
   private mobAggroTimer = 0;
+  private fireworkTimer = 0;
   private readonly dayFogColor = new THREE.Color('#f3dec2');
 
   // Input State
@@ -12580,6 +12581,23 @@ export class DhakaCityEngine {
           if (child.position.y > 78) {
             child.position.y = 12 + Math.random() * 6;
           }
+        }
+        // Periodic night-sky fireworks burst over Dhaka
+        this.fireworkTimer += dt;
+        if (this.fireworkTimer > 6.5) {
+          this.fireworkTimer = 0;
+          const fx = this.playerPos.x + (Math.random() - 0.5) * 140;
+          const fz = this.playerPos.z + (Math.random() - 0.5) * 140;
+          const fy = 36 + Math.random() * 24;
+          const fwColors = ['#facc15', '#f43f5e', '#38bdf8', '#22c55e', '#a855f7'];
+          this.spawnImpactSparks(
+            fx,
+            fy,
+            fz,
+            fwColors[Math.floor(Math.random() * fwColors.length)],
+            3.8
+          );
+          dhakaAudio.playFireworkPop();
         }
       }
     }

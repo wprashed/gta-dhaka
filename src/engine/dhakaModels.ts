@@ -1070,6 +1070,40 @@ export function createVehicleMesh(
     rearPlate.rotation.y = Math.PI;
     group.add(rearPlate);
 
+    // Baper Rasta-inspired Bangla Rickshaw-Art Backboard & LED Accent Strip
+    const slogans = ['সুপারহিট! বাপের রাস্তা', 'মায়ের দোয়া — চলাচল', 'চাপ নিও না, সাইড দেও!'];
+    const slogan = slogans[Math.abs(seed) % slogans.length];
+    const artCanvas = document.createElement('canvas');
+    artCanvas.width = 256;
+    artCanvas.height = 64;
+    const actx = artCanvas.getContext('2d');
+    if (actx) {
+      actx.fillStyle = '#991b1b';
+      actx.fillRect(0, 0, 256, 64);
+      actx.strokeStyle = '#facc15';
+      actx.lineWidth = 4;
+      actx.strokeRect(3, 3, 250, 58);
+      actx.fillStyle = '#fef08a';
+      actx.font = 'bold 20px sans-serif';
+      actx.textAlign = 'center';
+      actx.textBaseline = 'middle';
+      actx.fillText(slogan, 128, 33);
+    }
+    const artTex = new THREE.CanvasTexture(artCanvas);
+    artTex.colorSpace = THREE.SRGBColorSpace;
+    const artBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.24),
+      new THREE.MeshBasicMaterial({ map: artTex, side: THREE.DoubleSide })
+    );
+    artBoard.position.set(0, 1.04, -1.26);
+    artBoard.rotation.y = Math.PI;
+    const ledStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(1.06, 0.04, 0.04),
+      new THREE.MeshBasicMaterial({ color: Math.abs(seed) % 2 === 0 ? '#f43f5e' : '#22d3ee' })
+    );
+    ledStrip.position.set(0, 1.2, -1.24);
+    group.add(artBoard, ledStrip);
+
     // Chrome side rearview mirrors on CNG windshield pillars
     [-0.68, 0.68].forEach((mx) => {
       const mirrorArm = new THREE.Mesh(
