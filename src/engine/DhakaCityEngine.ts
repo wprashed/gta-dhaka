@@ -87,6 +87,7 @@ import {
   buildMohakhaliFlyoverInScene,
 } from './builders/buildFlyovers';
 import { buildMetroNetworkInScene } from './builders/buildMetroNetwork';
+import { buildIconicDhakaLandmarksInScene } from './builders/buildDhakaLandmarks';
 import type {
   BuildingCollider,
   CircleCollider,
@@ -3562,6 +3563,7 @@ export class DhakaCityEngine {
     this.buildHatirjheelArchedBridgeAndPromenade();
     this.buildOldDhakaHeritageDistrict();
     this.buildPurbachalSmartCityAndExpressway();
+    buildIconicDhakaLandmarksInScene(this.getBuilderContext());
 
     // Realistic Multi-Tiered Tropical Dhaka Trees: Krishnachura, Banyan, Radhachura & Coconut Palm
     const trunkMat = new THREE.MeshStandardMaterial({

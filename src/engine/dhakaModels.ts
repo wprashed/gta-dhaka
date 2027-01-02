@@ -5174,6 +5174,34 @@ export function createStreetStallMesh(
     lantern.position.set(0, 2.08, 0.45);
     group.add(lantern);
 
+    // Hanging banana bunch (সবরি কলা) & stacked ceramic tea cups
+    const bananaMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.48 });
+    for (let b = 0; b < 5; b++) {
+      const ban = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.025, 0.22, 6), bananaMat);
+      ban.position.set(0.92 + (b - 2) * 0.055, 1.92, 0.62);
+      ban.rotation.z = (b - 2) * 0.14;
+      group.add(ban);
+    }
+    const cupMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.25 });
+    for (let c = 0; c < 4; c++) {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.032, 0.075, 8), cupMat);
+      cup.position.set(-0.95 + (c % 2) * 0.11, 1.09 + Math.floor(c / 2) * 0.075, 0.35);
+      group.add(cup);
+    }
+
+    const aoShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.8, 2.8),
+      new THREE.MeshBasicMaterial({
+        map: getVehicleShadowTexture(),
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      })
+    );
+    aoShadow.rotation.x = -Math.PI / 2;
+    aoShadow.position.set(0, 0.02, 0.2);
+    group.add(aoShadow);
+
     return group;
   }
 
@@ -5207,6 +5235,19 @@ export function createStreetStallMesh(
   );
   umbrella.position.set(0, 2.62, 0);
   group.add(umbrella);
+
+  const aoShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4, 2.4),
+    new THREE.MeshBasicMaterial({
+      map: getVehicleShadowTexture(),
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+    })
+  );
+  aoShadow.rotation.x = -Math.PI / 2;
+  aoShadow.position.set(0, 0.02, 0);
+  group.add(aoShadow);
 
   return group;
 }

@@ -1816,6 +1816,110 @@ class DhakaAudioEngine {
     osc.stop(now + 0.14);
   }
 
+  public playRadioStaticTick() {
+    this.init();
+    if (!this.ctx || this.sfxVolume === 0) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.08;
+    const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2400;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.14 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+  }
+
+  /**
+   * 3D distance-attenuated & low-pass filtered horn/siren for AI traffic & police cruisers.
+   */
+  public playSpatialHorn(
+    type: 'cng' | 'bell' | 'airhorn' | 'car' | 'siren',
+    distanceMeters: number
+  ) {
+    this.init();
+    if (!this.ctx || this.sfxVolume === 0 || distanceMeters > 95) return;
+    const atten = Math.max(0.05, 1 - distanceMeters / 95);
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = type === 'bell' ? 'sine' : 'sawtooth';
+    const baseFreq =
+      type === 'bell' ? 1760 : type === 'airhorn' ? 240 : type === 'siren' ? 780 : 392;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    if (type === 'siren') {
+      osc.frequency.linearRampToValueAtTime(980, now + 0.25);
+    }
+    filter.type = 'lowpass';
+    filter.frequency.value = Math.max(420, 3200 * atten);
+    gain.gain.setValueAtTime(0.12 * atten * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  /**
+   * Surface-specific impact audio (metal fender, wooden stall, concrete curb, water splash).
+   */
+  public playSurfaceImpact(
+    surface: 'metal' | 'wood' | 'water' | 'concrete',
+    intensity = 0.7
+  ) {
+    this.init();
+    if (!this.ctx || this.sfxVolume === 0) return;
+    const now = this.ctx.currentTime;
+    const clamped = Math.max(0.2, Math.min(1.0, intensity));
+
+    if (surface === 'water') {
+      const dur = 0.28;
+      const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.08));
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.25 * clamped * this.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start(now);
+      return;
+    }
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = surface === 'wood' ? 'triangle' : 'sawtooth';
+    const startF = surface === 'metal' ? 240 : surface === 'wood' ? 145 : 105;
+    osc.frequency.setValueAtTime(startF, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.16);
+    gain.gain.setValueAtTime(0.22 * clamped * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
   public setRadioStation(station: RadioStationId) {
     this.currentStation = station;
     this.radioStep = 0;
@@ -1823,6 +1927,7 @@ class DhakaAudioEngine {
       window.clearInterval(this.radioInterval);
       this.radioInterval = null;
     }
+    this.playRadioStaticTick();
     if (station === 'off') return;
 
     this.init();
